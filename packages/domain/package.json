@@ -1,0 +1,13 @@
+{
+  "name": "@workspace/domain",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "dependencies": {
+    "jose": "6.2.18",
+    "zod": "3.25.76"
+  }
+}
