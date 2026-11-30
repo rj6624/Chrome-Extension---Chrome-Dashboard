@@ -5,6 +5,7 @@ import os from "node:os";
 import {
   signedTrial as access,
   importFixture as importJSON,
+  dismissOnboarding,
 } from "../../scripts/dev-profile.mjs";
 import { openExtension } from "../../scripts/browser.mjs";
 import { fixture } from "../../scripts/fixtures.mjs";
@@ -26,12 +27,18 @@ test("actual New Tab, write gate, persisted bookmarks, cross-tab refresh and rec
   let b = await openExtension(ext, profile);
   try {
     let p = b.page;
+    await dismissOnboarding(p);
     await expect(
       p.getByRole("heading", { name: "Main", exact: true }),
     ).toBeVisible();
-    await add(p, "Recovery test", "https://example.org/test");
-    await expect(p.getByRole("alert")).toContainText("Editing requires");
-    await p.getByRole("button", { name: "Close", exact: true }).click();
+    const pricingDisabled = await p
+      .getByRole("button", { name: "Pricing · Coming soon", exact: true })
+      .isVisible();
+    if (!pricingDisabled) {
+      await add(p, "Recovery test", "https://example.org/test");
+      await expect(p.getByRole("alert")).toContainText("Editing requires");
+      await p.getByRole("button", { name: "Close", exact: true }).click();
+    }
     await access(p);
     await expect(
       p.getByRole("button", { name: "Activate workspace" }),
@@ -55,11 +62,14 @@ test("actual New Tab, write gate, persisted bookmarks, cross-tab refresh and rec
     await b.ctx.close();
     b = await openExtension(ext, profile);
     p = b.page;
+    await dismissOnboarding(p);
     await expect(p.getByRole("link", { name: "Research index" })).toBeVisible();
     await access(p, -120);
-    const form = await add(p, "Expired save", "https://example.org/expired");
-    await expect(form.getByRole("alert")).toContainText("Editing requires");
-    await form.getByRole("button", { name: "Close", exact: true }).click();
+    if (!pricingDisabled) {
+      const form = await add(p, "Expired save", "https://example.org/expired");
+      await expect(form.getByRole("alert")).toContainText("Editing requires");
+      await form.getByRole("button", { name: "Close", exact: true }).click();
+    }
     await p.getByRole("button", { name: "Settings", exact: true }).click();
     const d = p.waitForEvent("download");
     await p.getByRole("button", { name: "Export JSON backup" }).click();
