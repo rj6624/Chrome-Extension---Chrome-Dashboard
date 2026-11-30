@@ -1,0 +1,32 @@
+{
+  "utc": "2026-11-29T13:19:56.953Z",
+  "browser": "158.0.8127.37",
+  "cpu": "12th Gen Intel(R) Core(TM) i7-1260P",
+  "memoryGiB": 16,
+  "os": "Windows_NT 10.0.26300",
+  "headless": true,
+  "bookmarks": 10000,
+  "conditions": "Synthetic indexed local data. Browser-process cold with OS caches available, warm reload in the same process. Content ready measures the first committed bookmark list. Search measures input change through the committed ranked result, after indexing.",
+  "results": {
+    "cold": {
+      "n": 5,
+      "p50_ms": 321.8,
+      "p95_ms": 378.7
+    },
+    "warm": {
+      "n": 15,
+      "p50_ms": 136.8,
+      "p95_ms": 182.4
+    },
+    "indexReady": {
+      "n": 5,
+      "p50_ms": 398.4,
+      "p95_ms": 436.4
+    },
+    "search": {
+      "n": 25,
+      "p50_ms": 11.1,
+      "p95_ms": 30.7
+    }
+  }
+}
