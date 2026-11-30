@@ -1,0 +1,71 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f6f1f2;
+  --panel: rgba(255, 255, 255, 0.85);
+  --ink: #1e1618;
+  --muted: rgba(46, 28, 32, 0.68);
+  --line: rgba(31, 23, 25, 0.12);
+  --accent: #e5243b;
+  --chip: rgba(31, 23, 25, 0.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #160406;
+    --panel: rgba(28, 12, 15, 0.84);
+    --ink: #f5f1f2;
+    --muted: rgba(255, 236, 238, 0.62);
+    --line: rgba(255, 255, 255, 0.12);
+    --chip: rgba(255, 255, 255, 0.08);
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.6 Inter, system-ui, sans-serif;
+}
+main {
+  max-width: 760px;
+  margin: auto;
+  padding: 40px 24px;
+}
+h1 {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.6px;
+  margin: 0 0 20px;
+}
+h2 {
+  font-size: 16px;
+  font-weight: 650;
+  margin: 0 0 8px;
+}
+p {
+  margin: 8px 0;
+  color: var(--muted);
+}
+section {
+  margin: 16px 0;
+  padding: 20px 22px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+a {
+  color: var(--accent);
+  font-weight: 560;
+}
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+code {
+  background: var(--chip);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 12.5px;
+}
