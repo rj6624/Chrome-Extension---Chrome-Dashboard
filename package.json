@@ -1,0 +1,56 @@
+{
+  "name": "bookmark-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.14.0",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter './apps/*' dev",
+    "dev:extension": "pnpm --filter @workspace/extension dev",
+    "dev:web": "pnpm --filter @workspace/web dev",
+    "build": "pnpm build:extension && pnpm build:web",
+    "build:extension": "node scripts/extension.mjs",
+    "build:web": "pnpm --filter @workspace/web build",
+    "package:extension": "node scripts/extension.mjs --zip",
+    "lint": "node scripts/check-source.mjs",
+    "typecheck": "tsc --noEmit && pnpm --filter @workspace/web typecheck",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "keys:dev": "node scripts/keys.mjs",
+    "db:indexes": "node --env-file=apps/web/.env.local scripts/db.mjs indexes",
+    "metrics": "node --env-file=apps/web/.env.local scripts/db.mjs metrics",
+    "fixture": "node scripts/fixtures.mjs",
+    "setup:auth": "npm install --prefix apps/web/auth-runtime --workspaces=false --legacy-peer-deps --no-audit",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "benchmark": "node scripts/benchmark.mjs",
+    "review": "node scripts/review.mjs",
+    "package:release": "node scripts/wxt-release.mjs",
+    "setup:framework": "npm install --prefix apps/extension/framework --workspaces=false --legacy-peer-deps --no-audit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@testing-library/react": "16.3.3",
+    "@types/chrome": "0.0.314",
+    "@types/node": "22.20.7",
+    "@types/react": "18.3.32",
+    "@types/react-dom": "18.3.7",
+    "esbuild": "0.25.12",
+    "fflate": "0.8.3",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7",
+    "prettier": "3.9.10",
+    "tailwindcss": "3.4.19",
+    "postcss": "8.5.33",
+    "jsdom": "26.1.0"
+  },
+  "dependencies": {
+    "mongodb": "6.20.0",
+    "jose": "6.2.18",
+    "zod": "3.25.76",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}

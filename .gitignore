@@ -1,0 +1,13 @@
+node_modules/
+.next/
+.output/
+.wxt/
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+test-results/
+playwright-report/
+.private/
+release/
+

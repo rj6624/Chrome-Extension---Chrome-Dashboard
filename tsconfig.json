@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["DOM", "DOM.Iterable", "ES2023"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "types": ["chrome", "node"],
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@workspace/domain": ["./packages/domain/index.ts"],
+      "@workspace/contracts": ["./packages/contracts/index.ts"]
+    }
+  },
+  "include": [
+    "apps/extension/**/*.ts",
+    "apps/extension/**/*.tsx",
+    "packages/**/*.ts",
+    "tests/**/*.ts",
+    "tests/**/*.tsx",
+    "playwright.config.ts"
+  ],
+  "exclude": ["apps/extension/framework"]
+}
