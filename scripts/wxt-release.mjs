@@ -14,9 +14,8 @@ if (!process.env.WORKSPACE_PUBLIC_CONFIG)
   );
 const conf = path.resolve(process.env.WORKSPACE_PUBLIC_CONFIG);
 const env = { ...process.env, WORKSPACE_PUBLIC_CONFIG: conf };
-let info;
 try {
-  info = JSON.parse(await fs.readFile(dep, "utf8"));
+  await fs.access(dep);
 } catch {
   throw Error("Install the release toolchain with pnpm setup:framework first.");
 }
@@ -24,16 +23,13 @@ execFileSync(process.execPath, ["scripts/extension.mjs", "--stage"], {
   env,
   stdio: "inherit",
 });
-const cli = path.resolve(
-  path.dirname(dep),
-  typeof info.bin === "string" ? info.bin : info.bin.wxt,
-);
-execFileSync(process.execPath, [cli, "build", "-b", "chrome"], {
+execFileSync(process.execPath, ["build-once.mjs"], {
   cwd: dir,
   env,
   stdio: "inherit",
 });
 const output = path.join(dir, ".output/chrome-mv3");
+console.log("WXT build complete. Collecting release notices and auditing the bundle.");
 await notices(
   output,
   dir,

@@ -20,7 +20,9 @@ jobs:
       - run: pnpm test:e2e
       - run: pnpm package:extension
       - run: pnpm setup:auth && pnpm setup:framework
-      - run: node scripts/ci-release.mjs
+      - name: Verify production release package
+        run: node scripts/ci-release.mjs
+        timeout-minutes: 5
   mongo:
     runs-on: ubuntu-latest
     container: mongo:8.0
