@@ -362,6 +362,23 @@
   border: 1px solid var(--frame);
   background: var(--pill-bg);
 }
+.workspace-bar .focus-trigger {
+  width: auto;
+  min-width: 31px;
+  padding: 0 8px;
+  gap: 6px;
+}
+.workspace-bar .focus-trigger.is-running {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--ink);
+}
+.focus-trigger-time {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.2px;
+}
 .workspace-bar .search-trigger:hover {
   background: var(--chip);
   border-color: var(--line);
@@ -527,6 +544,37 @@
 }
 .workspace-shell .board:hover {
   border-color: var(--line);
+}
+.workspace-shell .board.is-dragging {
+  opacity: 0.45;
+  transform: scale(0.985);
+}
+.workspace-shell .board.is-drop-target {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft), var(--board-shadow);
+}
+.workspace-shell .board[draggable="true"] .board-head {
+  cursor: grab;
+}
+.workspace-shell .board[draggable="true"]:active .board-head {
+  cursor: grabbing;
+}
+.board-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 22px;
+  margin-left: -4px;
+  color: var(--muted);
+  opacity: 0.45;
+  flex: none;
+  cursor: grab;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+.board:hover .board-grip,
+.board:focus-within .board-grip {
+  opacity: 0.9;
 }
 .workspace-shell .board-head {
   display: flex;
@@ -781,6 +829,20 @@
   color: white;
   background: var(--site-color, #566271);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+.site-mark.has-favicon {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 4px;
+}
+.site-mark-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 4px;
+  display: block;
 }
 .site-mark.ink { --site-color: #2f2e38; }
 .site-mark.blue { --site-color: #2f6fd6; }
@@ -1974,7 +2036,332 @@
   background: transparent;
 }
 
+/* Productivity Focus Dock (Pomodoro, Notes, Tasks) */
+.workspace-split {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  width: 100%;
+}
+.workspace-board-area {
+  flex: 1;
+  min-width: 0;
+}
+.workspace-shell .focus-dock {
+  position: static;
+  top: auto;
+  height: auto;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  width: 280px;
+  flex: 0 0 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  z-index: 2;
+}
+.focus-card {
+  background: var(--board-fill);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--frame);
+  border-radius: 16px;
+  padding: 15px 16px 16px;
+  box-shadow: var(--board-shadow);
+  transition: border-color 0.15s ease;
+}
+.focus-card:hover,
+.focus-card:focus-within {
+  border-color: var(--line);
+}
+.focus-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.focus-card-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 640;
+  letter-spacing: -0.2px;
+  color: var(--ink);
+}
+.focus-count-pill {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--muted);
+  border: 1px solid var(--frame);
+}
+.focus-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.workspace-shell .focus-icon-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.workspace-shell .focus-icon-btn:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+.workspace-shell .focus-clear-btn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+
+/* Pomodoro Widget */
+.pomodoro-modes {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+.workspace-shell .pomodoro-mode-btn {
+  height: 28px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.workspace-shell .pomodoro-mode-btn:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+.workspace-shell .pomodoro-mode-btn[aria-pressed="true"] {
+  background: var(--chip);
+  border-color: var(--frame);
+  color: var(--ink);
+  font-weight: 620;
+}
+.pomodoro-readout {
+  text-align: center;
+  font-size: 42px;
+  font-weight: 350;
+  letter-spacing: -1.5px;
+  line-height: 1.08;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  margin: 4px 0 12px;
+}
+.pomodoro-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-bottom: 16px;
+}
+.pomodoro-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--line);
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+.pomodoro-dot.is-done {
+  background: var(--crimson);
+}
+.pomodoro-dot.is-active {
+  background: var(--crimson);
+  transform: scale(1.22);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.pomodoro-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.workspace-shell .pomodoro-ctrl-btn {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 999px;
+  background: var(--chip);
+  border: 1px solid var(--frame);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.workspace-shell .pomodoro-play-btn {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 999px;
+  background: var(--crimson);
+  border-color: var(--crimson);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 20px var(--accent-soft);
+}
+.workspace-shell .pomodoro-play-btn:hover {
+  background: var(--crimson-hover);
+  border-color: var(--crimson-hover);
+  transform: translateY(-1px);
+}
+
+/* Notes Widget */
+.workspace-shell .focus-notes-input {
+  width: 100%;
+  min-height: 148px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink);
+  font: 400 13px/1.55 inherit;
+  resize: vertical;
+}
+.workspace-shell .focus-notes-input::placeholder {
+  color: var(--muted);
+}
+.workspace-shell .focus-notes-input:focus-visible {
+  outline: none;
+}
+
+/* Tasks Widget */
+.focus-task-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.workspace-shell .focus-task-form input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 5px 10px;
+  font-size: 12.5px;
+  background: var(--pill-bg);
+  border-color: var(--frame);
+}
+.workspace-shell .focus-task-add-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  flex: none;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.focus-tasks-empty {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.focus-task-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.focus-task-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  transition: background 0.14s ease;
+}
+.focus-task-item:hover {
+  background: var(--row-hover);
+}
+.focus-task-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.focus-task-text {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.focus-task-item.is-done .focus-task-text {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.workspace-shell .focus-task-del {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  flex: none;
+  border-radius: 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.focus-task-item:hover .focus-task-del,
+.focus-task-item:focus-within .focus-task-del {
+  opacity: 1;
+}
+.workspace-shell .focus-task-del:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+.privacy-on .focus-notes-input,
+.privacy-on .focus-task-text {
+  filter: blur(5px);
+  user-select: none;
+}
+
 @media (max-width: 960px) {
+  .workspace-split {
+    flex-direction: column;
+  }
+  .workspace-board-area {
+    width: 100%;
+  }
+  .workspace-shell .focus-dock {
+    width: 100%;
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  }
   .search-trigger-label,
   .search-trigger-kbd {
     display: none;
@@ -2028,6 +2415,17 @@
   .workspace-bar .tool {
     width: 28px;
     height: 28px;
+  }
+  .workspace-bar .focus-trigger {
+    width: 28px;
+    min-width: 28px;
+    padding: 0;
+  }
+  .focus-trigger-time {
+    display: none;
+  }
+  .workspace-shell .focus-dock {
+    grid-template-columns: minmax(0, 1fr);
   }
   .canvas-content {
     padding: 14px 10px;

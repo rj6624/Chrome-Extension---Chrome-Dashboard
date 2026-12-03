@@ -21,6 +21,7 @@ import {
   Settings,
   Star,
   Sun,
+  Timer,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -36,6 +37,9 @@ type Props = {
   privateView: boolean;
   dark: boolean;
   searchOpen: boolean;
+  focusOpen: boolean;
+  timerRunning: boolean;
+  timerText: string;
   menuOpen: boolean;
   onMenu: (open: boolean) => void;
   go: (id: string) => void;
@@ -43,6 +47,7 @@ type Props = {
   addBoard: () => void;
   addLink: () => void;
   onSearch: () => void;
+  onFocusToggle: () => void;
   onPrivacy: () => void;
   onTheme: () => void;
   onImport: () => void;
@@ -181,6 +186,19 @@ export function WorkspaceBar(p: Props) {
             tour="add-bookmark"
             onClick={p.addLink}
           />
+          <button
+            type="button"
+            className={"tool focus-trigger" + (p.timerRunning ? " is-running" : "")}
+            aria-label="Focus timer and notes"
+            title="Focus timer, notes & tasks"
+            aria-pressed={p.focusOpen}
+            onClick={p.onFocusToggle}
+          >
+            <Timer size={16} strokeWidth={1.85} />
+            {p.timerRunning && (
+              <span className="focus-trigger-time">{p.timerText}</span>
+            )}
+          </button>
         </div>
         <span className="bar-divider" aria-hidden="true" />
         <div className="tool-group">
@@ -251,6 +269,11 @@ export function WorkspaceBar(p: Props) {
                 <button type="button" onClick={p.addBoard}>
                   <LayoutGrid size={15} />
                   Add board
+                </button>
+                <hr />
+                <button type="button" onClick={p.onFocusToggle}>
+                  <Timer size={15} />
+                  Focus timer &amp; notes
                 </button>
                 <hr />
                 <button type="button" onClick={p.onGuide}>

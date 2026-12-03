@@ -61,6 +61,12 @@ import { StylePicker } from "./StylePicker";
 import { MoreWallpapersModal } from "./MoreWallpapersModal";
 import { OnboardingModal, GuidedTour } from "./OnboardingGuide";
 import {
+  FocusDock,
+  formatClock,
+  MODE_LABEL,
+  usePomodoroTimer,
+} from "./FocusDock";
+import {
   DEFAULT_WALLPAPER,
   loadSavedWallpapers,
   removeSavedWallpaper,
@@ -105,6 +111,7 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
     [limit, setLimit] = useState(80),
     [navOpen, setNavOpen] = useState(false),
     [searchOpen, setSearchOpen] = useState(false),
+    [focusOpen, setFocusOpen] = useState(() => localStorage.getItem("workspace-focus-dock") !== "off"),
     [privateView, setPrivateView] = useState(() => localStorage.getItem("workspace-privacy") === "on"),
     [localTheme, setLocalTheme] = useState<WallpaperMode>(() => {
       const saved = localStorage.getItem("workspace-theme");
@@ -114,18 +121,8 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
       const mode = localStorage.getItem("workspace-theme") === "light" ? "light" : "dark";
       return localStorage.getItem("workspace-wallpaper-" + mode) ?? DEFAULT_WALLPAPER[mode];
     }),
-    [maxCols, setMaxCols] = useState<number>(() =>
-      typeof window === "undefined"
-        ? 5
-        : window.innerWidth < 600
-          ? 1
-          : window.innerWidth < 850
-            ? 2
-            : window.innerWidth < 1080
-              ? 3
-              : window.innerWidth < 1260
-                ? 4
-                : 5,
+    [winWidth, setWinWidth] = useState<number>(() =>
+      typeof window === "undefined" ? 1280 : window.innerWidth,
     ),
     [systemDark, setSystemDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches),
     [boardLimits, setBoardLimits] = useState<Record<string, number>>({}),
@@ -139,6 +136,7 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const native = useNative(),
+    pomodoro = usePomodoroTimer(),
     input = useRef<HTMLInputElement>(null),
     worker = useRef<Worker>(),
     seq = useRef(0),
@@ -269,18 +267,7 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
   useEffect(() => {
     const media = matchMedia("(prefers-color-scheme: dark)");
     const change = () => setSystemDark(media.matches);
-    const resize = () =>
-      setMaxCols(
-        window.innerWidth < 600
-          ? 1
-          : window.innerWidth < 850
-            ? 2
-            : window.innerWidth < 1080
-              ? 3
-              : window.innerWidth < 1260
-                ? 4
-                : 5,
-      );
+    const resize = () => setWinWidth(window.innerWidth);
     media.addEventListener("change", change);
     window.addEventListener("resize", resize);
     const updatePrivacy = () => setPrivateView(localStorage.getItem("workspace-privacy") === "on");
@@ -438,6 +425,39 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
     ],
   );
   const canvas = !!find && !q && !filter;
+  const showFocusDock = focusOpen && canvas && !q;
+  const boardAreaWidth =
+    winWidth - (showFocusDock && winWidth >= 960 ? 296 : 0);
+  const maxCols =
+    boardAreaWidth < 560
+      ? 1
+      : boardAreaWidth < 800
+        ? 2
+        : boardAreaWidth < 1020
+          ? 3
+          : boardAreaWidth < 1220
+            ? 4
+            : 5;
+  useEffect(() => {
+    document.title = pomodoro.state.running
+      ? formatClock(pomodoro.displayMs) +
+        " · " +
+        MODE_LABEL[pomodoro.state.mode] +
+        " — Bookmark Workspace"
+      : "Bookmark Workspace";
+  }, [pomodoro.state.running, pomodoro.state.mode, pomodoro.displayMs]);
+  const toggleFocusDock = () => {
+    setNavOpen(false);
+    if (!find || q) {
+      go(HOME);
+      localStorage.setItem("workspace-focus-dock", "on");
+      setFocusOpen(true);
+      return;
+    }
+    const next = !focusOpen;
+    localStorage.setItem("workspace-focus-dock", next ? "on" : "off");
+    setFocusOpen(next);
+  };
   const shown = canvas ? filtered : filtered.slice(0, limit),
     selected = filtered.filter((r) => sel.includes(r.id)),
     prefs = data?.preferences ?? defaults;
@@ -495,8 +515,15 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
           className={"card " + (sel.includes(r.id) ? "selected" : "")}
           key={r.id}
           draggable={nativeDrag && !nativeRow && writable && !r.deletedAt}
-          onDragStart={() => {
-            if (nativeDrag && !nativeRow && writable) drag.current = r;
+          onDragStart={(e) => {
+            e.stopPropagation();
+            if (nativeDrag && !nativeRow && writable) {
+              drag.current = r;
+              if (e.dataTransfer) {
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", "workspace-card");
+              }
+            }
           }}
           onDragEnd={() => { drag.current = undefined; }}
           onDragOver={(e) => e.preventDefault()}
@@ -510,7 +537,7 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
           }}
         >
           <div className="card-top">
-            <SiteMark domain={domain}/>
+            <SiteMark domain={domain} url={url ?? undefined} />
             <div className="card-controls">
               {!nativeRow && (
                 <input
@@ -803,10 +830,14 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
       )}
       <WorkspaceBar spaces={data?.spaces ?? []} page={page} dark={dark}
         access={pricingEnabled ? (writable ? (label.startsWith("Trial") ? "Trial active" : "Subscription active") : "Account access") : "Pricing · Coming soon"}
-        privateView={privateView} searchOpen={searchOpen} menuOpen={navOpen} onMenu={setNavOpen}
+        privateView={privateView} searchOpen={searchOpen}
+        focusOpen={showFocusDock}
+        timerRunning={pomodoro.state.running}
+        timerText={formatClock(pomodoro.displayMs)}
+        menuOpen={navOpen} onMenu={setNavOpen}
         go={go} addPage={() => open("space")} addBoard={() => open("board")}
         addLink={() => open("edit", [], find ? data?.boards.find(b => b.spaceId === find.id && !b.deletedAt)?.id : INBOX)}
-        onSearch={toggleSearch} onTheme={() => switchMode(dark ? "light" : "dark")}
+        onSearch={toggleSearch} onFocusToggle={toggleFocusDock} onTheme={() => switchMode(dark ? "light" : "dark")}
         onPrivacy={() => { localStorage.setItem("workspace-privacy", privateView ? "off" : "on"); setPrivateView(!privateView); }}
         onImport={() => open("import")} capture={() => open("capture")}
         onGuide={openGuide} onTour={startTour}/>
@@ -1142,108 +1173,125 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
                     Allow access
                   </button>
                 </div>
-              ) : groups.size === 0 ? (
-                <div className="empty">
-                  <span className="empty-icon">
-                    <Mark />
-                  </span>
-                  <h3>
-                    {q || filter
-                      ? "No matching bookmarks"
-                      : page === "trash"
-                        ? "Trash is empty"
-                        : page === "favorites"
-                          ? "No favorites yet"
-                          : "No bookmarks yet"}
-                  </h3>
-                  <p>
-                    {q || filter
-                      ? "Try a different search or filter."
-                      : page === "favorites"
-                        ? "Favorite a saved link from its actions menu."
-                        : page === "trash"
-                          ? "Deleted workspace bookmarks appear here."
-                          : "Save a link or import a bookmark collection to get started."}
-                  </p>
-                </div>
               ) : (
-                <DragSurface onMove={moveLink}>
-                  {(() => {
-                    const single = prefs.view === "list" || !!q;
-                    const colCount = single ? 1 : maxCols;
-                    const cols = Array.from({ length: colCount }, () => [] as { id: string; rows: Row[]; index: number }[]);
-                    const heights = new Array<number>(colCount).fill(0);
-                    orderedGroups.forEach(([id, rows], index) => {
-                      const board = data.boards.find(b => b.id === id && !b.deletedAt);
-                      const collapsed = !q && (canvas && writable && board ? board.collapsed : closedFolders.includes(id));
-                      const take = canvas ? boardLimits[id] ?? 12 : rows.length;
-                      let target = 0;
-                      for (let i = 1; i < colCount; i++) {
-                        if (heights[i] < heights[target]) target = i;
-                      }
-                      cols[target].push({ id, rows, index });
-                      heights[target] += 2 + (collapsed ? 0 : Math.min(rows.length, take));
-                    });
-                    let addCol = -1;
-                    if (canvas && writable && !single) {
-                      addCol = 0;
-                      for (let i = 1; i < colCount; i++) {
-                        if (heights[i] < heights[addCol]) addCol = i;
-                      }
+                <div className={showFocusDock ? "workspace-split" : undefined}>
+                  <div
+                    className={
+                      showFocusDock ? "workspace-board-area" : undefined
                     }
-                    return (
-                      <div className={"board-canvas " + (single ? "single-column" : "cols-" + colCount)}>
-                        {cols.map((col, colIndex) => (
-                          <div key={colIndex} className="board-col">
-                            {col.map(({ id, rows, index }) => {
-                              const board = data.boards.find(b => b.id === id && !b.deletedAt);
-                              const name = board?.name ?? native.folders.find(f => "native:" + f.id === id)?.path ?? (q ? "Matches" : heading);
-                              const collapsed = !q && (canvas && writable && board ? board.collapsed : closedFolders.includes(id));
-                              const previousBoard = index ? data.boards.find(b => b.id === orderedGroups[index - 1][0]) : undefined;
-                              const take = canvas ? boardLimits[id] ?? 12 : rows.length;
-                              return (
-                                <BoardPanel key={id} id={id} name={name} count={rows.length}
-                                  collapsed={collapsed} toggle={() => canvas && writable && board
-                                    ? void run(() => db.collapse(board))
-                                    : setClosedFolders(ids => ids.includes(id) ? ids.filter(k => k !== id) : [...ids, id])}
-                                  writableBoard={!!board && writable && page !== "trash"} menu={menu === "board:" + id}
-                                  toggleMenu={() => setMenu(menu === "board:" + id ? "" : "board:" + id)}
-                                  add={board && (canvas || page === "inbox") ? () => open("edit", [], id) : undefined}
-                                  launch={board && page !== "trash" ? () => open("launch", data.bookmarks.filter(r => r.boardId === id && !r.deletedAt && launchURL(r.url))) : undefined}
-                                  moveUp={canvas && writable && board && previousBoard ? () => { setMenu(""); void run(() => db.moveBoard(board, previousBoard), "Board moved"); } : undefined}
-                                  dragBoard={canvas && writable && board ? e => { draggedBoard.current = board; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "workspace-board"); } : undefined}
-                                  endDrag={() => { draggedBoard.current = undefined; }}
-                                  drop={board && writable && page !== "trash" ? e => {
-                                    e.preventDefault();
-                                    const from = draggedBoard.current;
-                                    if (from && from.id !== id && from.spaceId === board.spaceId) void run(() => db.moveBoard(from, board), "Board moved");
-                                    else if (drag.current) moveLink(drag.current.id, "board:" + id);
-                                    draggedBoard.current = undefined; drag.current = undefined;
-                                  } : undefined}>
-                                  {canvas && id === INBOX && !rows.length && <h3 className="new-inbox">No bookmarks yet</h3>}
-                                  <div className={"cards " + prefs.view + " " + prefs.density}>{rows.slice(0, take).map(card)}</div>
-                                  {canvas && rows.length > take && <button className="show-links" onClick={() => setBoardLimits(v => ({ ...v, [id]: take + 40 }))}>Show {Math.min(40, rows.length - take)} more links</button>}
-                                </BoardPanel>
-                              );
-                            })}
-                            {colIndex === addCol && (
-                              <button
-                                type="button"
-                                className="add-board-slot"
-                                data-tour="add-board"
-                                aria-label="Create new board"
-                                onClick={() => open("board")}
-                              >
-                                <Plus size={17} />
-                                <span>Add board</span>
-                              </button>
-                            )}
-                          </div>
-                        ))}
+                  >
+                    {groups.size === 0 ? (
+                      <div className="empty">
+                        <span className="empty-icon">
+                          <Mark />
+                        </span>
+                        <h3>
+                          {q || filter
+                            ? "No matching bookmarks"
+                            : page === "trash"
+                              ? "Trash is empty"
+                              : page === "favorites"
+                                ? "No favorites yet"
+                                : "No bookmarks yet"}
+                        </h3>
+                        <p>
+                          {q || filter
+                            ? "Try a different search or filter."
+                            : page === "favorites"
+                              ? "Favorite a saved link from its actions menu."
+                              : page === "trash"
+                                ? "Deleted workspace bookmarks appear here."
+                                : "Save a link or import a bookmark collection to get started."}
+                        </p>
                       </div>
-                    );
-                  })()}
-                </DragSurface>
+                    ) : (
+                      <DragSurface onMove={moveLink}>
+                        {(() => {
+                          const single = prefs.view === "list" || !!q;
+                          const colCount = single ? 1 : maxCols;
+                          const cols = Array.from({ length: colCount }, () => [] as { id: string; rows: Row[]; index: number }[]);
+                          const heights = new Array<number>(colCount).fill(0);
+                          orderedGroups.forEach(([id, rows], index) => {
+                            const board = data.boards.find(b => b.id === id && !b.deletedAt);
+                            const collapsed = !q && (canvas && writable && board ? board.collapsed : closedFolders.includes(id));
+                            const take = canvas ? boardLimits[id] ?? 12 : rows.length;
+                            let target = 0;
+                            for (let i = 1; i < colCount; i++) {
+                              if (heights[i] < heights[target]) target = i;
+                            }
+                            cols[target].push({ id, rows, index });
+                            heights[target] += 2 + (collapsed ? 0 : Math.min(rows.length, take));
+                          });
+                          let addCol = -1;
+                          if (canvas && writable && !single) {
+                            addCol = 0;
+                            for (let i = 1; i < colCount; i++) {
+                              if (heights[i] < heights[addCol]) addCol = i;
+                            }
+                          }
+                          return (
+                            <div className={"board-canvas " + (single ? "single-column" : "cols-" + colCount)}>
+                              {cols.map((col, colIndex) => (
+                                <div key={colIndex} className="board-col">
+                                  {col.map(({ id, rows, index }) => {
+                                    const board = data.boards.find(b => b.id === id && !b.deletedAt);
+                                    const name = board?.name ?? native.folders.find(f => "native:" + f.id === id)?.path ?? (q ? "Matches" : heading);
+                                    const collapsed = !q && (canvas && writable && board ? board.collapsed : closedFolders.includes(id));
+                                    const previousBoard = index ? data.boards.find(b => b.id === orderedGroups[index - 1][0]) : undefined;
+                                    const take = canvas ? boardLimits[id] ?? 12 : rows.length;
+                                    return (
+                                      <BoardPanel key={id} id={id} name={name} count={rows.length}
+                                        collapsed={collapsed} toggle={() => canvas && writable && board
+                                          ? void run(() => db.collapse(board))
+                                          : setClosedFolders(ids => ids.includes(id) ? ids.filter(k => k !== id) : [...ids, id])}
+                                        writableBoard={!!board && writable && page !== "trash"} menu={menu === "board:" + id}
+                                        toggleMenu={() => setMenu(menu === "board:" + id ? "" : "board:" + id)}
+                                        add={board && (canvas || page === "inbox") ? () => open("edit", [], id) : undefined}
+                                        launch={board && page !== "trash" ? () => open("launch", data.bookmarks.filter(r => r.boardId === id && !r.deletedAt && launchURL(r.url))) : undefined}
+                                        moveUp={canvas && writable && board && previousBoard ? () => { setMenu(""); void run(() => db.moveBoard(board, previousBoard), "Board moved"); } : undefined}
+                                        dragBoard={canvas && writable && board ? e => { draggedBoard.current = board; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "workspace-board"); } : undefined}
+                                        endDrag={() => { draggedBoard.current = undefined; }}
+                                        drop={board && writable && page !== "trash" ? e => {
+                                          e.preventDefault();
+                                          const from = draggedBoard.current;
+                                          if (from && from.id !== id && from.spaceId === board.spaceId) void run(() => db.moveBoard(from, board), "Board moved");
+                                          else if (drag.current) moveLink(drag.current.id, "board:" + id);
+                                          draggedBoard.current = undefined; drag.current = undefined;
+                                        } : undefined}>
+                                        {canvas && id === INBOX && !rows.length && <h3 className="new-inbox">No bookmarks yet</h3>}
+                                        <div className={"cards " + prefs.view + " " + prefs.density}>{rows.slice(0, take).map(card)}</div>
+                                        {canvas && rows.length > take && <button className="show-links" onClick={() => setBoardLimits(v => ({ ...v, [id]: take + 40 }))}>Show {Math.min(40, rows.length - take)} more links</button>}
+                                      </BoardPanel>
+                                    );
+                                  })}
+                                  {colIndex === addCol && (
+                                    <button
+                                      type="button"
+                                      className="add-board-slot"
+                                      data-tour="add-board"
+                                      aria-label="Create new board"
+                                      onClick={() => open("board")}
+                                    >
+                                      <Plus size={17} />
+                                      <span>Add board</span>
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })()}
+                      </DragSurface>
+                    )}
+                  </div>
+                  {showFocusDock && (
+                    <FocusDock
+                      pomodoro={pomodoro}
+                      onClose={toggleFocusDock}
+                      onNotify={setMessage}
+                    />
+                  )}
+                </div>
               )}
               {((!canvas && filtered.length > limit) ||
                 (page === "inbox" && filtered.length > 0)) && (
