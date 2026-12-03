@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs/promises";
+import http from "node:http";
 import path from "node:path";
 import os from "node:os";
 import {
@@ -161,6 +162,170 @@ test("upgrade preserves a previous-schema bookmark", async () => {
     await expect(
       page.getByRole("link", { name: data.bookmarks[0].title }),
     ).toBeVisible();
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("displays locally cached Chrome website favicons without external requests or default globe placeholders", async () => {
+  const iconPng = await fs.readFile(
+    path.resolve("apps/extension/icons/icon-32.png"),
+  );
+  const server = http.createServer((req, res) => {
+    if (req.url === "/icon.png" || req.url === "/favicon.ico") {
+      res.writeHead(200, { "Content-Type": "image/png" });
+      res.end(iconPng);
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "text/html" });
+    res.end(
+      '<!doctype html><html><head><title>Visited Site</title><link rel="icon" type="image/png" href="/icon.png"></head><body>Visited</body></html>',
+    );
+  });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  const port = server.address().port;
+  const { ctx, page, id } = await openExtension(ext);
+  try {
+    await access(page);
+    const tab = await ctx.newPage();
+    await tab.goto(`http://127.0.0.1:${port}/portal`);
+    await tab.waitForTimeout(800);
+    await tab.close();
+
+    const network = [];
+    page.on("request", (r) => {
+      if (/^https?:/.test(r.url())) network.push(r.url());
+    });
+
+    await add(page, "Visited portal", `http://127.0.0.1:${port}/portal`);
+    await add(page, "Pinterest Idea", "https://in.pinterest.com/ideas/");
+
+    const visitedCard = page
+      .locator("article.card")
+      .filter({ hasText: "Visited portal" });
+    const favicon = visitedCard.locator("img.site-favicon");
+    await expect(favicon).toBeVisible();
+    await expect(favicon).toHaveAttribute(
+      "src",
+      new RegExp(`^chrome-extension://${id}/_favicon/`),
+    );
+    expect(
+      await favicon.evaluate((img) => img.complete && img.naturalWidth > 0),
+    ).toBe(true);
+
+    const unvisitedPinterest = page
+      .locator("article.card")
+      .filter({ hasText: "Pinterest Idea" });
+    await expect(unvisitedPinterest.locator("img.site-favicon")).toHaveCount(0);
+    await expect(
+      unvisitedPinterest.locator(".site-mark.red svg"),
+    ).toBeVisible();
+    expect(network).toEqual([]);
+  } finally {
+    await ctx.close();
+    server.close();
+  }
+});
+
+test("boards can be dragged by header, grip, body, or title in both directions without breaking bookmark card drags", async () => {
+  const { ctx, page } = await openExtension(ext);
+  try {
+    await access(page);
+    await add(page, "Moveable Link", "https://example.org/move-me");
+
+    const createBoard = async (title) => {
+      await page.getByRole("button", { name: "Add board", exact: true }).click();
+      const d = page.getByRole("dialog");
+      await d.getByLabel("Name", { exact: true }).fill(title);
+      await d.getByRole("button", { name: "Save", exact: true }).click();
+      await d.waitFor({ state: "hidden" });
+    };
+    await createBoard("Second");
+    await createBoard("Third");
+
+    const boardOrder = () =>
+      page
+        .locator(".board .board-title-text")
+        .allTextContents();
+    await expect.poll(boardOrder).toEqual(["Inbox", "Second", "Third"]);
+
+    // 1. Drag board forward by its non-title grip handle (Inbox -> Third)
+    const inboxGrip = page
+      .getByRole("region", { name: "Inbox board" })
+      .locator(".board-grip");
+    const thirdBoard = page.getByRole("region", { name: "Third board" });
+    await inboxGrip.dragTo(thirdBoard);
+    await expect.poll(boardOrder).toEqual(["Second", "Third", "Inbox"]);
+
+    // 2. Drag board backward by its board body/container (Inbox -> Second)
+    const inboxBoard = page.getByRole("region", { name: "Inbox board" });
+    const inboxBox = await inboxBoard.boundingBox();
+    const secondHeader = page
+      .getByRole("region", { name: "Second board" })
+      .locator(".board-head");
+    await inboxBoard.dragTo(secondHeader, {
+      sourcePosition: { x: 20, y: Math.max(8, Math.floor(inboxBox.height - 4)) },
+    });
+    await expect.poll(boardOrder).toEqual(["Inbox", "Second", "Third"]);
+
+    // 3. Dragging a bookmark card inside a draggable board moves the card, not the board
+    const card = page.locator("article.card", { hasText: "Moveable Link" });
+    await card.dragTo(secondHeader);
+    await expect(
+      page
+        .getByRole("region", { name: "Second board" })
+        .getByRole("link", { name: "Moveable Link" }),
+    ).toBeVisible();
+    await expect.poll(boardOrder).toEqual(["Inbox", "Second", "Third"]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("Pomodoro timer, Quick Notes, and Tasks persist across reloads with zero external requests", async () => {
+  const { ctx, page } = await openExtension(ext);
+  try {
+    const network = [];
+    page.on("request", (r) => {
+      if (/^https?:/.test(r.url())) network.push(r.url());
+    });
+    await access(page);
+
+    const dock = page.getByRole("complementary", {
+      name: "Productivity focus panel",
+    });
+    await expect(dock).toBeVisible();
+
+    await dock.getByRole("button", { name: "Short Break", exact: true }).click();
+    await expect(dock.locator(".pomodoro-readout")).toHaveText("05:00");
+    await dock.getByRole("button", { name: "Start timer", exact: true }).click();
+    await expect(
+      dock.getByRole("button", { name: "Pause timer", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Focus timer and notes" }),
+    ).toHaveClass(/is-running/);
+    await dock.getByRole("button", { name: "Pause timer", exact: true }).click();
+
+    await dock.getByLabel("Quick notes").fill("MAKE PORTFOLIO FOR NOVA EDGE");
+    await dock.getByLabel("New task").fill("Ship Chrome workspace");
+    await dock.getByRole("button", { name: "Add task", exact: true }).click();
+    await expect(dock.getByText("Ship Chrome workspace")).toBeVisible();
+
+    await page.reload();
+    await dismissOnboarding(page);
+    await expect(
+      dock.getByLabel("Quick notes"),
+    ).toHaveValue("MAKE PORTFOLIO FOR NOVA EDGE");
+    await expect(dock.getByText("Ship Chrome workspace")).toBeVisible();
+    await expect(dock.locator(".pomodoro-readout")).toHaveText(/04:\d\d|05:00/);
+
+    await page.getByRole("button", { name: "Focus timer and notes" }).click();
+    await expect(dock).toHaveCount(0);
+    await page.getByRole("button", { name: "Focus timer and notes" }).click();
+    await expect(dock).toBeVisible();
+
+    expect(network).toEqual([]);
   } finally {
     await ctx.close();
   }

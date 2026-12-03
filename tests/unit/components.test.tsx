@@ -30,7 +30,12 @@ vi.mock("../../apps/extension/src/db", () => ({
   change: vi.fn(),
 }));
 import { Editor } from "../../apps/extension/src/ui";
-afterEach(cleanup);
+import { SiteMark } from "../../apps/extension/src/SiteMark";
+import { FocusDock, usePomodoroTimer } from "../../apps/extension/src/FocusDock";
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 it("keeps form text after failed persistence and does not report success", async () => {
   const done = vi.fn(),
     data = {
@@ -65,4 +70,52 @@ it("keeps form text after failed persistence and does not report success", async
     "Keep this draft",
   );
   expect(done).not.toHaveBeenCalled();
+});
+
+it("renders bundled brand SVG or smart domain initials without generic subdomain letters", () => {
+  const { container, rerender } = render(
+    <SiteMark domain="in.pinterest.com" url="https://in.pinterest.com/" />,
+  );
+  expect(container.querySelector(".site-mark.red svg")).not.toBeNull();
+  expect(container.textContent).toBe("");
+
+  rerender(<SiteMark domain="www.fieo.org" url="https://www.fieo.org/" />);
+  expect(container.textContent).toBe("F");
+
+  rerender(<SiteMark domain="www.xe.com" url="https://www.xe.com/" />);
+  expect(container.textContent).toBe("X");
+
+  rerender(<SiteMark domain="docs.jay.co.in" url="https://docs.jay.co.in/" />);
+  expect(container.textContent).toBe("J");
+});
+
+it("supports Pomodoro mode switching, persistent quick notes, and focus tasks", () => {
+  function Harness() {
+    const pomodoro = usePomodoroTimer();
+    return <FocusDock pomodoro={pomodoro} />;
+  }
+  render(<Harness />);
+  expect(screen.getByText("25:00")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Short Break" }));
+  expect(screen.getByText("05:00")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Long Break" }));
+  expect(screen.getByText("15:00")).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText("Quick notes"), {
+    target: { value: "Make portfolio for Nova Edge" },
+  });
+  expect((screen.getByLabelText("Quick notes") as HTMLTextAreaElement).value).toBe(
+    "Make portfolio for Nova Edge",
+  );
+
+  fireEvent.change(screen.getByLabelText("New task"), {
+    target: { value: "Review bookmarks" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Add task" }));
+  expect(screen.getByText("Review bookmarks")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(screen.getByText("1/1")).toBeTruthy();
 });
