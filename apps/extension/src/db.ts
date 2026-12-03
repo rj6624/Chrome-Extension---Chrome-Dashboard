@@ -239,18 +239,17 @@ export async function moveBoard(board: Board, before: Board) {
         .filter((b) => b.spaceId === board.spaceId && !b.deletedAt)
         .sort(order),
       from = list.findIndex((b) => b.id === board.id),
-      target = list.find((b) => b.id === before.id);
+      to = list.findIndex((b) => b.id === before.id);
     if (
+      from < 0 ||
+      to < 0 ||
       list[from]?.revision !== board.revision ||
-      target?.revision !== before.revision
+      list[to]?.revision !== before.revision
     )
       throw Error("Boards changed. Review the current order.");
+    if (from === to) return;
     const [moving] = list.splice(from, 1);
-    list.splice(
-      list.findIndex((b) => b.id === target.id),
-      0,
-      moving,
-    );
+    list.splice(to, 0, moving);
     for (const [i, b] of list.entries())
       await req(
         store.put({

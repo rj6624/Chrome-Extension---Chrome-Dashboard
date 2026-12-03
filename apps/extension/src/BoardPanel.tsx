@@ -1,4 +1,11 @@
-import { useEffect, useRef, type ReactNode, type DragEventHandler } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type DragEventHandler,
+  type ReactNode,
+} from "react";
 import {
   ChevronDown,
   GripVertical,
@@ -20,13 +27,17 @@ type Props = {
   moveUp?: () => void;
   menu: boolean;
   toggleMenu: () => void;
-  dragBoard?: DragEventHandler;
+  dragBoard?: DragEventHandler<HTMLElement>;
   endDrag: () => void;
-  drop?: DragEventHandler;
+  drop?: DragEventHandler<HTMLElement>;
   writableBoard: boolean;
 };
 export function BoardPanel(p: Props) {
+  const boardRef = useRef<HTMLElement>(null);
   const clickTimer = useRef<number>();
+  const dragActive = useRef(false);
+  const [dragging, setDragging] = useState(false);
+  const [dropTarget, setDropTarget] = useState(false);
   useEffect(() => () => clearTimeout(clickTimer.current), []);
 
   const handleTitleClick = () => {
@@ -45,14 +56,92 @@ export function BoardPanel(p: Props) {
     p.launch?.();
   };
 
+  const startBoardDrag = (e: DragEvent<HTMLElement>) => {
+    if (!p.dragBoard) return;
+    if (
+      e.target instanceof Element &&
+      e.target.closest(
+        ".card, .menu, .board-add, .board-more, .show-links, .empty-board-add, a, input",
+      )
+    ) {
+      e.preventDefault();
+      return;
+    }
+    e.stopPropagation();
+    p.dragBoard(e);
+    if (boardRef.current && e.dataTransfer?.setDragImage) {
+      const rect = boardRef.current.getBoundingClientRect();
+      const ox = Math.max(16, Math.min(rect.width - 16, e.clientX - rect.left));
+      const oy = Math.max(12, Math.min(48, e.clientY - rect.top));
+      e.dataTransfer.setDragImage(boardRef.current, ox, oy);
+    }
+    dragActive.current = true;
+    requestAnimationFrame(() => {
+      if (dragActive.current) setDragging(true);
+    });
+  };
+
+  const stopBoardDrag = (e: DragEvent<HTMLElement>) => {
+    e.stopPropagation();
+    dragActive.current = false;
+    setDragging(false);
+    p.endDrag();
+  };
+
+  const blockActionDrag: DragEventHandler<HTMLElement> = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
   return (
     <section
-      className="board"
+      ref={boardRef}
+      className={
+        "board" +
+        (dragging ? " is-dragging" : "") +
+        (!dragging && dropTarget ? " is-drop-target" : "")
+      }
       aria-label={p.name + " board"}
-      onDragOver={p.drop ? (e) => e.preventDefault() : undefined}
-      onDrop={p.drop}
+      draggable={!!p.dragBoard}
+      onDragStart={startBoardDrag}
+      onDragEnd={stopBoardDrag}
+      onDragOver={
+        p.drop
+          ? (e) => {
+              e.preventDefault();
+              if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+              if (!dragging) setDropTarget(true);
+            }
+          : undefined
+      }
+      onDragLeave={
+        p.drop
+          ? (e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                setDropTarget(false);
+              }
+            }
+          : undefined
+      }
+      onDrop={
+        p.drop
+          ? (e) => {
+              setDropTarget(false);
+              p.drop?.(e);
+            }
+          : undefined
+      }
     >
       <div className="board-head">
+        {p.dragBoard && (
+          <span
+            className="board-grip"
+            title="Drag board to reorder"
+            aria-hidden="true"
+          >
+            <GripVertical size={14} />
+          </span>
+        )}
         <button
           type="button"
           className="board-title"
@@ -65,8 +154,8 @@ export function BoardPanel(p: Props) {
           onClick={handleTitleClick}
           onDoubleClick={p.launch ? handleTitleDoubleClick : undefined}
           draggable={!!p.dragBoard}
-          onDragStart={p.dragBoard}
-          onDragEnd={p.endDrag}
+          onDragStart={startBoardDrag}
+          onDragEnd={stopBoardDrag}
         >
           <span className="board-title-text">{p.name}</span>
           <span className="board-count" aria-hidden="true">
@@ -80,6 +169,8 @@ export function BoardPanel(p: Props) {
             className="board-add"
             aria-label={"Add bookmark to " + p.name}
             title="Add bookmark to this board"
+            draggable={false}
+            onDragStart={blockActionDrag}
             onClick={p.add}
           >
             <Plus size={15} />
@@ -93,6 +184,8 @@ export function BoardPanel(p: Props) {
               aria-label={"Board actions for " + p.name}
               title="Board actions"
               aria-expanded={p.menu}
+              draggable={false}
+              onDragStart={blockActionDrag}
               onClick={p.toggleMenu}
             >
               <MoreHorizontal size={16} />
@@ -120,7 +213,13 @@ export function BoardPanel(p: Props) {
         <BoardDropZone id={"board:" + p.id} enabled={p.writableBoard}>
           {p.children}
           {p.count === 0 && p.add && (
-            <button type="button" className="empty-board-add" onClick={p.add}>
+            <button
+              type="button"
+              className="empty-board-add"
+              draggable={false}
+              onDragStart={blockActionDrag}
+              onClick={p.add}
+            >
               <Plus size={14} />
               Add a link
             </button>
