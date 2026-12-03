@@ -12,6 +12,7 @@ export async function audit(dir = "release/chrome-mv3") {
     "activeTab",
     "alarms",
     "contextMenus",
+    "favicon",
     "identity",
     "storage",
   ]);
