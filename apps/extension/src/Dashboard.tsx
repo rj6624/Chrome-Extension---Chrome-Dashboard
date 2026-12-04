@@ -39,6 +39,7 @@ import {
   type Bookmark,
   type Board,
   type Fields,
+  type Space,
 } from "@workspace/domain";
 import { downloadRecovery } from "./recovery";
 import { DragItem, DragSurface, nativeDrag } from "./drag";
@@ -56,10 +57,12 @@ import { useNative, type NativeRow } from "./native";
 import { portal } from "./config";
 import { WorkspaceBar } from "./WorkspaceBar";
 import { BoardPanel } from "./BoardPanel";
+import { resolveBoardGrid, type GridCell } from "./board-grid";
 import { SiteMark } from "./SiteMark";
 import { StylePicker } from "./StylePicker";
 import { MoreWallpapersModal } from "./MoreWallpapersModal";
 import { OnboardingModal, GuidedTour } from "./OnboardingGuide";
+import { SelectMenu } from "./SelectMenu";
 import {
   FocusDock,
   formatClock,
@@ -86,6 +89,8 @@ type Dialog =
   | "edit"
   | "space"
   | "board"
+  | "delete-space"
+  | "delete-board"
   | "import"
   | "capture"
   | "move"
@@ -103,6 +108,11 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
     [ids, setResultIds] = useState<string[]>([]),
     [sel, setSelectedIds] = useState<string[]>([]),
     [dialog, setDialog] = useState<Dialog>(null),
+    [targetSpace, setTargetSpace] = useState<Space | null>(null),
+    [targetBoard, setTargetBoard] = useState<Board | null>(null),
+    [targetCell, setTargetCell] = useState<GridCell | null>(null),
+    [draggingBoardId, setDraggingBoardId] = useState(""),
+    [dropCellKey, setDropCellKey] = useState(""),
     [edit, setEdit] = useState<Row>(),
     [group, setBoardId] = useState(INBOX),
     [name, setName] = useState(""),
@@ -316,12 +326,22 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
     setNavOpen(false);
     setMenu("");
   }
-  function open(d: Dialog, rows: Row[] = [], id = INBOX) {
+  function open(
+    d: Dialog,
+    rows: Row[] = [],
+    id = INBOX,
+    space?: Space,
+    board?: Board,
+    cell?: GridCell,
+  ) {
     setNavOpen(false);
     setEdit(undefined);
     setActionRows(rows);
     editRows.current = rows.map((r) => ({ id: r.id, revision: r.revision }));
     setBoardId(id);
+    setTargetSpace(space ?? null);
+    setTargetBoard(board ?? null);
+    setTargetCell(cell ?? null);
     setName("");
     setError("");
     setDialog(d);
@@ -329,6 +349,9 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
   }
   function close() {
     setDialog(null);
+    setTargetSpace(null);
+    setTargetBoard(null);
+    setTargetCell(null);
     setError("");
   }
   const report = (s: string) => setMessage(s);
@@ -836,6 +859,50 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
     setSearchOpen(true);
     requestAnimationFrame(() => input.current?.focus());
   };
+  const deleteSpaceBoards = targetSpace
+    ? (data?.boards ?? []).filter(
+        (b) => b.spaceId === targetSpace.id && !b.deletedAt,
+      )
+    : [];
+  const deleteSpaceBoardIds = new Set(deleteSpaceBoards.map((b) => b.id));
+  const deleteSpaceLinks = targetSpace
+    ? (data?.bookmarks ?? []).filter(
+        (r) => !r.deletedAt && deleteSpaceBoardIds.has(r.boardId),
+      ).length
+    : 0;
+  const deleteBoardLinks = targetBoard
+    ? (data?.bookmarks ?? []).filter(
+        (r) => !r.deletedAt && r.boardId === targetBoard.id,
+      ).length
+    : 0;
+  const activeSpaceBoards = useMemo(
+    () =>
+      find
+        ? (data?.boards ?? []).filter(
+            (b) => b.spaceId === find.id && !b.deletedAt,
+          )
+        : [],
+    [find, data?.boards],
+  );
+  const activeGridCols = prefs.view === "list" ? 1 : maxCols;
+  const boardWeights = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of data?.bookmarks ?? []) {
+      if (!r.deletedAt) counts.set(r.boardId, (counts.get(r.boardId) ?? 0) + 1);
+    }
+    const w = new Map<string, number>();
+    for (const b of activeSpaceBoards) {
+      w.set(b.id, 2 + (b.collapsed ? 0 : Math.min(counts.get(b.id) ?? 0, 12)));
+    }
+    return w;
+  }, [activeSpaceBoards, data?.bookmarks]);
+  const resolvedBoardGrid = useMemo(
+    () =>
+      find && !q && !filter
+        ? resolveBoardGrid(activeSpaceBoards, activeGridCols, boardWeights)
+        : null,
+    [find, q, filter, activeSpaceBoards, activeGridCols, boardWeights],
+  );
   return (
     <div
       className={"workspace-shell" + (privateView ? " privacy-on" : "")}
@@ -857,7 +924,7 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
         timerRunning={pomodoro.state.running}
         timerText={formatClock(pomodoro.displayMs)}
         menuOpen={navOpen} onMenu={setNavOpen}
-        go={go} addPage={() => open("space")} addBoard={() => open("board")}
+        go={go} addPage={() => open("space")} deletePage={(s) => s.id !== HOME && open("delete-space", [], INBOX, s)} addBoard={() => open("board")}
         addLink={() => open("edit", [], find ? data?.boards.find(b => b.spaceId === find.id && !b.deletedAt)?.id : INBOX)}
         onSearch={toggleSearch} onToggleWidget={toggleWidget} onTheme={() => switchMode(dark ? "light" : "dark")}
         onPrivacy={() => { localStorage.setItem("workspace-privacy", privateView ? "off" : "on"); setPrivateView(!privateView); }}
@@ -954,47 +1021,57 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
                 <div className="filters">
                   <label>
                     Source
-                    <select value={source} onChange={(e) => setSourceFilter(e.target.value)}>
-                      <option value="all">All sources</option>
-                      <option>Workspace</option>
-                      <option>Chrome</option>
-                    </select>
+                    <SelectMenu
+                      ariaLabel="Filter by source"
+                      value={source}
+                      options={[
+                        { value: "all", label: "All sources" },
+                        { value: "Workspace", label: "Workspace" },
+                        { value: "Chrome", label: "Chrome" },
+                      ]}
+                      onChange={setSourceFilter}
+                    />
                   </label>
                   <label>
                     Space
-                    <select
+                    <SelectMenu
+                      ariaLabel="Filter by space"
                       value={spaceFilter}
-                      onChange={(e) => {
-                        setSpaceFilter(e.target.value);
+                      options={[
+                        { value: "", label: "All spaces" },
+                        ...data.spaces.map((s) => ({
+                          value: s.id,
+                          label: s.name,
+                        })),
+                      ]}
+                      onChange={(next) => {
+                        setSpaceFilter(next);
                         setBoardFilter("");
                       }}
-                    >
-                      <option value="">All spaces</option>
-                      {data.spaces.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </label>
                   <label>
                     Board
-                    <select
+                    <SelectMenu
+                      ariaLabel="Filter by board"
                       value={boardFilter}
-                      onChange={(e) => setBoardFilter(e.target.value)}
-                    >
-                      <option value="">All boards</option>
-                      {data.boards
-                        .filter(
-                          (b) => !spaceFilter || b.spaceId === spaceFilter,
-                        )
-                        .map((b) => (
-                          <option key={b.id} value={b.id}>
-                            {data.spaces.find((s) => s.id === b.spaceId)?.name}{" "}
-                            / {b.name}
-                          </option>
-                        ))}
-                    </select>
+                      options={[
+                        { value: "", label: "All boards" },
+                        ...data.boards
+                          .filter(
+                            (b) => !spaceFilter || b.spaceId === spaceFilter,
+                          )
+                          .map((b) => ({
+                            value: b.id,
+                            label:
+                              (data.spaces.find((s) => s.id === b.spaceId)
+                                ?.name ?? "Workspace") +
+                              " / " +
+                              b.name,
+                          })),
+                      ]}
+                      onChange={setBoardFilter}
+                    />
                   </label>
                   <label>
                     Tag
@@ -1202,7 +1279,7 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
                       showFocusDock ? "workspace-board-area" : undefined
                     }
                   >
-                    {groups.size === 0 ? (
+                    {groups.size === 0 && !(canvas && writable) ? (
                       <div className="empty">
                         <span className="empty-icon">
                           <Mark />
@@ -1229,74 +1306,386 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
                     ) : (
                       <DragSurface onMove={moveLink}>
                         {(() => {
+                          const renderBoard = (
+                            id: string,
+                            rows: Row[],
+                            colCount: number,
+                            board?: Board,
+                            prevEntry?: { board: Board; col: number; row: number },
+                            destCell?: GridCell,
+                          ) => {
+                            const name =
+                              board?.name ??
+                              native.folders.find((f) => "native:" + f.id === id)
+                                ?.path ??
+                              (q ? "Matches" : heading);
+                            const collapsed =
+                              !q &&
+                              (canvas && writable && board
+                                ? board.collapsed
+                                : closedFolders.includes(id));
+                            const take = canvas
+                              ? boardLimits[id] ?? 12
+                              : rows.length;
+                            return (
+                              <BoardPanel
+                                key={id}
+                                id={id}
+                                name={name}
+                                count={rows.length}
+                                collapsed={collapsed}
+                                toggle={() =>
+                                  canvas && writable && board
+                                    ? void run(() => db.collapse(board))
+                                    : setClosedFolders((ids) =>
+                                        ids.includes(id)
+                                          ? ids.filter((k) => k !== id)
+                                          : [...ids, id],
+                                      )
+                                }
+                                writableBoard={
+                                  !!board && writable && page !== "trash"
+                                }
+                                menu={menu === "board:" + id}
+                                toggleMenu={() =>
+                                  setMenu(
+                                    menu === "board:" + id ? "" : "board:" + id,
+                                  )
+                                }
+                                add={
+                                  board && (canvas || page === "inbox")
+                                    ? () => open("edit", [], id)
+                                    : undefined
+                                }
+                                launch={
+                                  board && page !== "trash"
+                                    ? () =>
+                                        open(
+                                          "launch",
+                                          data.bookmarks.filter(
+                                            (r) =>
+                                              r.boardId === id &&
+                                              !r.deletedAt &&
+                                              launchURL(r.url),
+                                          ),
+                                        )
+                                    : undefined
+                                }
+                                moveUp={
+                                  canvas && writable && board && prevEntry
+                                    ? () => {
+                                        setMenu("");
+                                        void run(
+                                          () =>
+                                            db.placeBoard(
+                                              board,
+                                              {
+                                                col: prevEntry.col,
+                                                swapBoardId: prevEntry.board.id,
+                                              },
+                                              colCount,
+                                            ),
+                                          "Board moved",
+                                        );
+                                      }
+                                    : undefined
+                                }
+                                remove={
+                                  board &&
+                                  board.id !== INBOX &&
+                                  writable &&
+                                  page !== "trash"
+                                    ? () =>
+                                        open(
+                                          "delete-board",
+                                          [],
+                                          board.id,
+                                          undefined,
+                                          board,
+                                        )
+                                    : undefined
+                                }
+                                dragBoard={
+                                  canvas && writable && board
+                                    ? (e) => {
+                                        draggedBoard.current = board;
+                                        e.dataTransfer.effectAllowed = "move";
+                                        e.dataTransfer.setData(
+                                          "text/plain",
+                                          "workspace-board",
+                                        );
+                                        requestAnimationFrame(() => {
+                                          if (
+                                            draggedBoard.current?.id ===
+                                            board.id
+                                          ) {
+                                            setDraggingBoardId(board.id);
+                                          }
+                                        });
+                                      }
+                                    : undefined
+                                }
+                                endDrag={() => {
+                                  draggedBoard.current = undefined;
+                                  setDraggingBoardId("");
+                                  setDropCellKey("");
+                                }}
+                                drop={
+                                  board && writable && page !== "trash"
+                                    ? (e) => {
+                                        e.preventDefault();
+                                        setDropCellKey("");
+                                        const from = draggedBoard.current;
+                                        draggedBoard.current = undefined;
+                                        setDraggingBoardId("");
+                                        if (
+                                          from &&
+                                          from.id !== id &&
+                                          from.spaceId === board.spaceId &&
+                                          destCell
+                                        ) {
+                                          void run(
+                                            () =>
+                                              db.placeBoard(
+                                                from,
+                                                {
+                                                  col: destCell.col,
+                                                  swapBoardId: board.id,
+                                                },
+                                                colCount,
+                                              ),
+                                            "Board moved",
+                                          );
+                                        } else if (drag.current) {
+                                          moveLink(
+                                            drag.current.id,
+                                            "board:" + id,
+                                          );
+                                        }
+                                        drag.current = undefined;
+                                      }
+                                    : undefined
+                                }
+                              >
+                                {canvas && id === INBOX && !rows.length && (
+                                  <h3 className="new-inbox">
+                                    No bookmarks yet
+                                  </h3>
+                                )}
+                                <div
+                                  className={
+                                    "cards " + prefs.view + " " + prefs.density
+                                  }
+                                >
+                                  {rows.slice(0, take).map(card)}
+                                </div>
+                                {canvas && rows.length > take && (
+                                  <button
+                                    className="show-links"
+                                    onClick={() =>
+                                      setBoardLimits((v) => ({
+                                        ...v,
+                                        [id]: take + 40,
+                                      }))
+                                    }
+                                  >
+                                    Show {Math.min(40, rows.length - take)} more
+                                    links
+                                  </button>
+                                )}
+                              </BoardPanel>
+                            );
+                          };
+
                           const single = prefs.view === "list" || !!q;
                           const colCount = single ? 1 : maxCols;
-                          const cols = Array.from({ length: colCount }, () => [] as { id: string; rows: Row[]; index: number }[]);
-                          const heights = new Array<number>(colCount).fill(0);
-                          orderedGroups.forEach(([id, rows], index) => {
-                            const board = data.boards.find(b => b.id === id && !b.deletedAt);
-                            const collapsed = !q && (canvas && writable && board ? board.collapsed : closedFolders.includes(id));
-                            const take = canvas ? boardLimits[id] ?? 12 : rows.length;
-                            let target = 0;
-                            for (let i = 1; i < colCount; i++) {
-                              if (heights[i] < heights[target]) target = i;
-                            }
-                            cols[target].push({ id, rows, index });
-                            heights[target] += 2 + (collapsed ? 0 : Math.min(rows.length, take));
-                          });
-                          let addCol = -1;
-                          if (canvas && writable && !single) {
-                            addCol = 0;
-                            for (let i = 1; i < colCount; i++) {
-                              if (heights[i] < heights[addCol]) addCol = i;
-                            }
+                          if (canvas && !single && resolvedBoardGrid) {
+                            const grid = resolvedBoardGrid;
+                            const flat = grid.columns.flat();
+                            const indexByBoard = new Map(
+                              flat.map((p, idx) => [p.board.id, idx]),
+                            );
+                            const handleColumnDrop = (col: number) => (
+                              e: React.DragEvent<HTMLElement>,
+                            ) => {
+                              e.preventDefault();
+                              setDropCellKey("");
+                              const from = draggedBoard.current;
+                              draggedBoard.current = undefined;
+                              setDraggingBoardId("");
+                              if (from && find && from.spaceId === find.id) {
+                                void run(
+                                  () => db.placeBoard(from, { col }, colCount),
+                                  "Board moved",
+                                );
+                              }
+                            };
+                            const handleColumnDrag = (key: string) => ({
+                              onDragEnter: (e: React.DragEvent<HTMLElement>) => {
+                                if (!draggedBoard.current) return;
+                                e.preventDefault();
+                                setDropCellKey(key);
+                              },
+                              onDragOver: (e: React.DragEvent<HTMLElement>) => {
+                                if (!draggedBoard.current) return;
+                                e.preventDefault();
+                                if (e.dataTransfer)
+                                  e.dataTransfer.dropEffect = "move";
+                                if (dropCellKey !== key) setDropCellKey(key);
+                              },
+                              onDragLeave: (e: React.DragEvent<HTMLElement>) => {
+                                if (
+                                  !e.currentTarget.contains(
+                                    e.relatedTarget as Node,
+                                  )
+                                ) {
+                                  setDropCellKey((cur) =>
+                                    cur === key ? "" : cur,
+                                  );
+                                }
+                              },
+                            });
+                            return (
+                              <div
+                                className={
+                                  "board-canvas board-cols " +
+                                  (colCount === 1
+                                    ? "single-column"
+                                    : "cols-" + colCount) +
+                                  (draggingBoardId ? " is-grid-dragging" : "")
+                                }
+                              >
+                                {grid.columns.map((colEntries, c) => {
+                                  const colDropKey = `col:${c}`;
+                                  const isAddCol = writable && c === grid.addCol;
+                                  const addKey = `add:${c}`;
+                                  const isHoveredCol =
+                                    dropCellKey === colDropKey;
+                                  const isHoveredAdd = dropCellKey === addKey;
+                                  return (
+                                    <div
+                                      key={c}
+                                      data-grid-col={c}
+                                      className="board-col"
+                                    >
+                                      {colEntries.map((entry) => {
+                                        const idx =
+                                          indexByBoard.get(entry.board.id) ?? 0;
+                                        const prevEntry =
+                                          idx > 0 ? flat[idx - 1] : undefined;
+                                        return renderBoard(
+                                          entry.board.id,
+                                          groups.get(entry.board.id) ?? [],
+                                          colCount,
+                                          entry.board,
+                                          prevEntry,
+                                          { col: entry.col, row: entry.row },
+                                        );
+                                      })}
+                                      {isAddCol && (
+                                        <div
+                                          className={
+                                            "grid-slot is-add-slot" +
+                                            (draggingBoardId
+                                              ? " is-drop-ready"
+                                              : "") +
+                                            (isHoveredAdd
+                                              ? " is-drop-target"
+                                              : "")
+                                          }
+                                          {...handleColumnDrag(addKey)}
+                                          onDrop={handleColumnDrop(c)}
+                                        >
+                                          <button
+                                            type="button"
+                                            className="add-board-slot"
+                                            data-tour="add-board"
+                                            aria-label="Create new board"
+                                            onClick={() =>
+                                              open(
+                                                "board",
+                                                [],
+                                                INBOX,
+                                                undefined,
+                                                undefined,
+                                                {
+                                                  col: c,
+                                                  row: colEntries.length,
+                                                },
+                                              )
+                                            }
+                                          >
+                                            <Plus size={17} />
+                                            <span>
+                                              {isHoveredAdd
+                                                ? "Drop board here"
+                                                : "Add board"}
+                                            </span>
+                                          </button>
+                                        </div>
+                                      )}
+                                      {writable && (
+                                        <div
+                                          data-col-drop={c}
+                                          aria-label={
+                                            draggingBoardId
+                                              ? `Move board to column ${c + 1}`
+                                              : undefined
+                                          }
+                                          className={
+                                            "grid-slot col-drop-zone" +
+                                            (draggingBoardId
+                                              ? " is-drop-ready"
+                                              : "") +
+                                            (isHoveredCol
+                                              ? " is-drop-target"
+                                              : "")
+                                          }
+                                          {...handleColumnDrag(colDropKey)}
+                                          onDrop={handleColumnDrop(c)}
+                                        >
+                                          {draggingBoardId && (
+                                            <span className="grid-slot-hint">
+                                              {isHoveredCol
+                                                ? "Drop board here"
+                                                : "Move here"}
+                                            </span>
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            );
                           }
+
+                          const cols = Array.from(
+                            { length: colCount },
+                            () =>
+                              [] as { id: string; rows: Row[]; index: number }[],
+                          );
+                          orderedGroups.forEach(([id, rows], index) => {
+                            cols[index % colCount].push({ id, rows, index });
+                          });
                           return (
-                            <div className={"board-canvas " + (single ? "single-column" : "cols-" + colCount)}>
+                            <div
+                              className={
+                                "board-canvas " +
+                                (single ? "single-column" : "cols-" + colCount)
+                              }
+                            >
                               {cols.map((col, colIndex) => (
                                 <div key={colIndex} className="board-col">
-                                  {col.map(({ id, rows, index }) => {
-                                    const board = data.boards.find(b => b.id === id && !b.deletedAt);
-                                    const name = board?.name ?? native.folders.find(f => "native:" + f.id === id)?.path ?? (q ? "Matches" : heading);
-                                    const collapsed = !q && (canvas && writable && board ? board.collapsed : closedFolders.includes(id));
-                                    const previousBoard = index ? data.boards.find(b => b.id === orderedGroups[index - 1][0]) : undefined;
-                                    const take = canvas ? boardLimits[id] ?? 12 : rows.length;
-                                    return (
-                                      <BoardPanel key={id} id={id} name={name} count={rows.length}
-                                        collapsed={collapsed} toggle={() => canvas && writable && board
-                                          ? void run(() => db.collapse(board))
-                                          : setClosedFolders(ids => ids.includes(id) ? ids.filter(k => k !== id) : [...ids, id])}
-                                        writableBoard={!!board && writable && page !== "trash"} menu={menu === "board:" + id}
-                                        toggleMenu={() => setMenu(menu === "board:" + id ? "" : "board:" + id)}
-                                        add={board && (canvas || page === "inbox") ? () => open("edit", [], id) : undefined}
-                                        launch={board && page !== "trash" ? () => open("launch", data.bookmarks.filter(r => r.boardId === id && !r.deletedAt && launchURL(r.url))) : undefined}
-                                        moveUp={canvas && writable && board && previousBoard ? () => { setMenu(""); void run(() => db.moveBoard(board, previousBoard), "Board moved"); } : undefined}
-                                        dragBoard={canvas && writable && board ? e => { draggedBoard.current = board; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "workspace-board"); } : undefined}
-                                        endDrag={() => { draggedBoard.current = undefined; }}
-                                        drop={board && writable && page !== "trash" ? e => {
-                                          e.preventDefault();
-                                          const from = draggedBoard.current;
-                                          if (from && from.id !== id && from.spaceId === board.spaceId) void run(() => db.moveBoard(from, board), "Board moved");
-                                          else if (drag.current) moveLink(drag.current.id, "board:" + id);
-                                          draggedBoard.current = undefined; drag.current = undefined;
-                                        } : undefined}>
-                                        {canvas && id === INBOX && !rows.length && <h3 className="new-inbox">No bookmarks yet</h3>}
-                                        <div className={"cards " + prefs.view + " " + prefs.density}>{rows.slice(0, take).map(card)}</div>
-                                        {canvas && rows.length > take && <button className="show-links" onClick={() => setBoardLimits(v => ({ ...v, [id]: take + 40 }))}>Show {Math.min(40, rows.length - take)} more links</button>}
-                                      </BoardPanel>
-                                    );
-                                  })}
-                                  {colIndex === addCol && (
-                                    <button
-                                      type="button"
-                                      className="add-board-slot"
-                                      data-tour="add-board"
-                                      aria-label="Create new board"
-                                      onClick={() => open("board")}
-                                    >
-                                      <Plus size={17} />
-                                      <span>Add board</span>
-                                    </button>
+                                  {col.map(({ id, rows }) =>
+                                    renderBoard(
+                                      id,
+                                      rows,
+                                      colCount,
+                                      data.boards.find(
+                                        (b) => b.id === id && !b.deletedAt,
+                                      ),
+                                    ),
                                   )}
                                 </div>
                               ))}
@@ -1438,6 +1827,8 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
               edit: edit ? "Edit bookmark" : "Add bookmark",
               space: "New page",
               board: "New board",
+              "delete-space": "Delete page",
+              "delete-board": "Delete board",
               import: "Import bookmarks",
               capture: "Save selected tabs",
               move: "Move bookmarks",
@@ -1491,6 +1882,9 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
                       const id = await db.createGroup(
                         name,
                         dialog === "board" ? (find?.id ?? HOME) : undefined,
+                        dialog === "board"
+                          ? (targetCell ?? resolvedBoardGrid?.addCell)
+                          : undefined,
                       );
                       if (dialog === "space") go(id);
                       else if (!find || q || filter) go(find?.id ?? HOME);
@@ -1507,7 +1901,19 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
                       );
                     else if (dialog === "purge")
                       await db.purge(editRows.current);
-                    else if (dialog === "launch") {
+                    else if (dialog === "delete-space") {
+                      if (!targetSpace) return;
+                      await db.deleteSpace(targetSpace.id);
+                      if (page === targetSpace.id) go(HOME);
+                      if (spaceFilter === targetSpace.id) {
+                        setSpaceFilter("");
+                        setBoardFilter("");
+                      }
+                    } else if (dialog === "delete-board") {
+                      if (!targetBoard) return;
+                      await db.deleteBoard(targetBoard.id);
+                      if (boardFilter === targetBoard.id) setBoardFilter("");
+                    } else if (dialog === "launch") {
                       await requireAccess();
                       for (const r of chosen) {
                         const url = launchURL(r.url);
@@ -1517,7 +1923,13 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
                       void milestone("project_launched").catch(() => {});
                     }
                   },
-                  dialog === "launch" ? "Board opened" : "Change saved",
+                  dialog === "launch"
+                    ? "Board opened"
+                    : dialog === "delete-space"
+                      ? "Page deleted"
+                      : dialog === "delete-board"
+                        ? "Board deleted"
+                        : "Change saved",
                 );
               }}
             >
@@ -1559,14 +1971,47 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
                   will be saved before removal.
                 </p>
               )}
+              {dialog === "delete-space" && targetSpace && (
+                <p>
+                  Delete page &ldquo;{targetSpace.name}&rdquo;? This removes{" "}
+                  {deleteSpaceBoards.length}{" "}
+                  {deleteSpaceBoards.length === 1 ? "board" : "boards"} and moves{" "}
+                  {deleteSpaceLinks}{" "}
+                  {deleteSpaceLinks === 1 ? "bookmark" : "bookmarks"} to Trash. A
+                  recovery snapshot will be saved before removal.
+                </p>
+              )}
+              {dialog === "delete-board" && targetBoard && (
+                <p>
+                  Delete board &ldquo;{targetBoard.name}&rdquo;? This moves{" "}
+                  {deleteBoardLinks}{" "}
+                  {deleteBoardLinks === 1 ? "bookmark" : "bookmarks"} to Trash. A
+                  recovery snapshot will be saved before removal.
+                </p>
+              )}
               {error && <p role="alert">{error}</p>}
-              <button className="primary" disabled={busy}>
-                {dialog === "launch"
-                  ? "Open " + chosen.length + " tabs"
-                  : dialog === "purge"
-                    ? "Delete permanently"
+              {dialog === "purge" ||
+              dialog === "delete-space" ||
+              dialog === "delete-board" ? (
+                <div className="actions">
+                  <button type="button" onClick={close} disabled={busy}>
+                    Cancel
+                  </button>
+                  <button className="danger" disabled={busy}>
+                    {dialog === "delete-space"
+                      ? "Delete page"
+                      : dialog === "delete-board"
+                        ? "Delete board"
+                        : "Delete permanently"}
+                  </button>
+                </div>
+              ) : (
+                <button className="primary" disabled={busy}>
+                  {dialog === "launch"
+                    ? "Open " + chosen.length + " tabs"
                     : "Save"}
-              </button>
+                </button>
+              )}
             </form>
           )}
         </Modal>

@@ -5,6 +5,7 @@ import { accountAction, pricingEnabled } from "./license";
 import { portal } from "./config";
 import { usage, consent } from "./usage";
 import { exportFile } from "./ImportDialog";
+import { SelectMenu } from "./SelectMenu";
 import { type Prefs } from "@workspace/domain";
 export function Settings({
   data,
@@ -46,23 +47,19 @@ export function Settings({
       name === "theme" && data.preferences.theme === "system" && activeMode
         ? activeMode
         : data.preferences[name];
+    const labelText = name[0].toUpperCase() + name.slice(1);
     return (
       <label key={name}>
-        {name[0].toUpperCase() + name.slice(1)}
-        <select
+        {labelText}
+        <SelectMenu
+          ariaLabel={labelText}
           value={val}
-          onChange={(e) => {
-            const next = e.target.value;
+          options={options.map(([value, text]) => ({ value, label: text }))}
+          onChange={(next) => {
             if (name === "theme") onThemeChoice?.(next as Prefs["theme"]);
             run(() => prefs({ [name]: next } as Partial<Prefs>));
           }}
-        >
-          {options.map(([value, text]) => (
-            <option key={value} value={value}>
-              {text}
-            </option>
-          ))}
-        </select>
+        />
       </label>
     );
   };

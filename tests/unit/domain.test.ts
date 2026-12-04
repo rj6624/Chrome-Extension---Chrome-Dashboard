@@ -20,6 +20,7 @@ import {
 } from "../../packages/domain";
 import { buildIndex, search } from "../../apps/extension/src/search";
 import { parseHTML, toHTML } from "../../apps/extension/src/transfer";
+import { resolveBoardGrid } from "../../apps/extension/src/board-grid";
 import { mac } from "../../apps/web/src/server/core";
 import { paidInvoice } from "../../apps/web/src/server/billing";
 import { createHmac } from "node:crypto";
@@ -247,4 +248,61 @@ it("requires an actual paid invoice and linked captured payment", () => {
     expect(paidInvoice(s, i, { ...p, ...patch })).toBe(false);
   expect(paidInvoice(s, { ...i, billing_end: 0 }, p)).toBe(false);
   expect(paidInvoice(s, { ...i, subscription_id: "other" }, p)).toBe(false);
+});
+it("resolves independent vertical column stacks without syncing horizontal row heights", () => {
+  const b1 = {
+    id: INBOX,
+    spaceId: HOME,
+    name: "Inbox",
+    collapsed: false,
+    col: 2,
+    row: 0,
+    ...stamp(0),
+  };
+  const b2 = {
+    id: crypto.randomUUID(),
+    spaceId: HOME,
+    name: "Alpha",
+    collapsed: false,
+    col: 4,
+    row: 0,
+    ...stamp(1),
+  };
+  const b3 = {
+    id: crypto.randomUUID(),
+    spaceId: HOME,
+    name: "Unplaced",
+    collapsed: false,
+    ...stamp(2),
+  };
+  const b4 = {
+    id: crypto.randomUUID(),
+    spaceId: HOME,
+    name: "Under Inbox",
+    collapsed: false,
+    col: 2,
+    row: 1,
+    ...stamp(3),
+  };
+  const wide = resolveBoardGrid([b1, b2, b3, b4], 5);
+  expect(wide.columns[2].map((e) => e.board.name)).toEqual([
+    "Inbox",
+    "Under Inbox",
+  ]);
+  expect(wide.columns[4].map((e) => e.board.name)).toEqual(["Alpha"]);
+  expect(wide.columns[0].map((e) => e.board.name)).toEqual(["Unplaced"]);
+  expect(wide.addCol).toBe(1);
+  expect(wide.addCell).toEqual({ col: 1, row: 0 });
+
+  const narrow = resolveBoardGrid([b1, b2, b3, b4], 3);
+  expect(narrow.columns[2].map((e) => e.board.name)).toContain("Inbox");
+  expect(narrow.columns[2].map((e) => e.board.name)).toContain("Alpha");
+
+  const single = resolveBoardGrid([b1, b2, b3, b4], 1);
+  expect(single.columns[0].map((e) => e.board.name)).toEqual([
+    "Inbox",
+    "Alpha",
+    "Under Inbox",
+    "Unplaced",
+  ]);
 });

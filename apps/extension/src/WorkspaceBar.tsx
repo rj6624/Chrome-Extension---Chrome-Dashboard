@@ -1,9 +1,16 @@
-import { useEffect, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import {
   BookmarkPlus,
   Check,
   CheckSquare,
   ChevronLeft,
+  ChevronRight,
   CircleUserRound,
   Clock3,
   Compass,
@@ -27,6 +34,7 @@ import {
   Timer,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { HOME, type Space } from "@workspace/domain";
@@ -48,6 +56,7 @@ type Props = {
   onMenu: (open: boolean) => void;
   go: (id: string) => void;
   addPage: () => void;
+  deletePage: (space: Space) => void;
   addBoard: () => void;
   addLink: () => void;
   onSearch: () => void;
@@ -89,6 +98,121 @@ export function Tool({
 export function WorkspaceBar(p: Props) {
   const menu = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
+  const tabsRef = useRef<HTMLElement>(null);
+  const suppressClick = useRef(false);
+  const [dragging, setDragging] = useState(false);
+  const [scrollState, setScrollState] = useState({
+    overflow: false,
+    left: false,
+    right: false,
+  });
+  const customSpaces = p.spaces
+    .filter((s) => s.id !== HOME && !s.deletedAt)
+    .sort(order);
+  const activePage = customSpaces.find((s) => s.id === p.page);
+  const syncScrollState = useCallback(() => {
+    const el = tabsRef.current;
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const overflow = maxScroll > 2;
+    const left = overflow && el.scrollLeft > 2;
+    const right = overflow && el.scrollLeft < maxScroll - 2;
+    setScrollState((prev) =>
+      prev.overflow === overflow && prev.left === left && prev.right === right
+        ? prev
+        : { overflow, left, right },
+    );
+  }, []);
+  useEffect(() => {
+    const el = tabsRef.current;
+    if (!el) return;
+    syncScrollState();
+    const raf = requestAnimationFrame(syncScrollState);
+    const onScroll = () => syncScrollState();
+    const onWheel = (e: WheelEvent) => {
+      const current = tabsRef.current;
+      if (!current || current.scrollWidth <= current.clientWidth + 2) return;
+      if (e.ctrlKey) return;
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (!delta) return;
+      e.preventDefault();
+      current.scrollLeft += delta;
+      syncScrollState();
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    el.addEventListener("wheel", onWheel, { passive: false });
+    window.addEventListener("resize", syncScrollState);
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(syncScrollState)
+        : null;
+    ro?.observe(el);
+    return () => {
+      cancelAnimationFrame(raf);
+      el.removeEventListener("scroll", onScroll);
+      el.removeEventListener("wheel", onWheel);
+      window.removeEventListener("resize", syncScrollState);
+      ro?.disconnect();
+    };
+  }, [customSpaces.length, syncScrollState]);
+  useEffect(() => {
+    const el = tabsRef.current;
+    if (!el) return;
+    const current = el.querySelector<HTMLElement>('[aria-current="page"]');
+    const target = current?.closest<HTMLElement>(".page-tab-item") ?? current;
+    target?.scrollIntoView?.({
+      behavior: "smooth",
+      block: "nearest",
+      inline: "nearest",
+    });
+    const t = setTimeout(syncScrollState, 220);
+    return () => clearTimeout(t);
+  }, [p.page, customSpaces.length, syncScrollState]);
+  const scrollTabsBy = (direction: -1 | 1) => {
+    const el = tabsRef.current;
+    if (!el) return;
+    const step = Math.max(160, Math.floor(el.clientWidth * 0.7)) * direction;
+    if (typeof el.scrollBy === "function") {
+      el.scrollBy({ left: step, behavior: "smooth" });
+    } else {
+      el.scrollLeft += step;
+    }
+    syncScrollState();
+    setTimeout(syncScrollState, 240);
+  };
+  const onTabsPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
+    const el = tabsRef.current;
+    if (!el || e.button !== 0 || e.pointerType === "touch") return;
+    if (el.scrollWidth <= el.clientWidth + 2) return;
+    const startX = e.clientX;
+    const startScroll = el.scrollLeft;
+    let moved = false;
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      if (!moved && Math.abs(dx) <= 5) return;
+      if (!moved) {
+        moved = true;
+        suppressClick.current = true;
+        setDragging(true);
+      }
+      el.scrollLeft = startScroll - dx;
+      syncScrollState();
+    };
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", cleanup);
+      window.removeEventListener("pointercancel", cleanup);
+      setDragging(false);
+      if (moved) {
+        requestAnimationFrame(() => {
+          suppressClick.current = false;
+        });
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", cleanup);
+    window.addEventListener("pointercancel", cleanup);
+  };
   useEffect(() => {
     if (!p.menuOpen) return;
     const dismiss = (e: PointerEvent) => {
@@ -129,30 +253,86 @@ export function WorkspaceBar(p: Props) {
         <Logo />
       </button>
       <span className="bar-divider" aria-hidden="true" />
-      <nav className="page-tabs" aria-label="Pages">
-        <button
-          type="button"
-          className="page-tab"
-          aria-current={p.page === HOME ? "page" : undefined}
-          onClick={() => p.go(HOME)}
+      <div className="page-tabs-shell">
+        {scrollState.overflow && (
+          <button
+            type="button"
+            className="page-scroll-btn"
+            title="Scroll pages left"
+            aria-label="Scroll pages left"
+            disabled={!scrollState.left}
+            onClick={() => scrollTabsBy(-1)}
+          >
+            <ChevronLeft size={15} />
+          </button>
+        )}
+        <nav
+          ref={tabsRef}
+          className={
+            "page-tabs" +
+            (scrollState.overflow ? " has-overflow" : "") +
+            (scrollState.left ? " has-left-fade" : "") +
+            (scrollState.right ? " has-right-fade" : "") +
+            (dragging ? " is-dragging" : "")
+          }
+          aria-label="Pages"
+          onPointerDown={onTabsPointerDown}
+          onClickCapture={(e) => {
+            if (!suppressClick.current) return;
+            suppressClick.current = false;
+            e.preventDefault();
+            e.stopPropagation();
+          }}
         >
-          Main
-        </button>
-        {p.spaces
-          .filter((s) => s.id !== HOME && !s.deletedAt)
-          .sort(order)
-          .map((s) => (
-            <button
-              type="button"
-              key={s.id}
-              className="page-tab"
-              title={s.name}
-              aria-current={p.page === s.id ? "page" : undefined}
-              onClick={() => p.go(s.id)}
-            >
-              {s.name}
-            </button>
-          ))}
+          <button
+            type="button"
+            className="page-tab"
+            aria-current={p.page === HOME ? "page" : undefined}
+            onClick={() => p.go(HOME)}
+          >
+            Main
+          </button>
+          {customSpaces.map((s) => {
+            const active = p.page === s.id;
+            return (
+              <div
+                key={s.id}
+                className={"page-tab-item" + (active ? " is-active" : "")}
+              >
+                <button
+                  type="button"
+                  className="page-tab"
+                  title={s.name}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => p.go(s.id)}
+                >
+                  <span className="page-tab-label">{s.name}</span>
+                </button>
+                <button
+                  type="button"
+                  className="page-tab-delete"
+                  title={"Delete " + s.name + " page"}
+                  aria-label={"Delete " + s.name + " page"}
+                  onClick={() => p.deletePage(s)}
+                >
+                  <X size={12} strokeWidth={2.2} />
+                </button>
+              </div>
+            );
+          })}
+        </nav>
+        {scrollState.overflow && (
+          <button
+            type="button"
+            className="page-scroll-btn"
+            title="Scroll pages right"
+            aria-label="Scroll pages right"
+            disabled={!scrollState.right}
+            onClick={() => scrollTabsBy(1)}
+          >
+            <ChevronRight size={15} />
+          </button>
+        )}
         <button
           type="button"
           className="add-page"
@@ -162,7 +342,7 @@ export function WorkspaceBar(p: Props) {
         >
           <Plus size={15} />
         </button>
-      </nav>
+      </div>
       <div className="bar-tools">
         <div className="tool-group">
           <button
@@ -286,6 +466,16 @@ export function WorkspaceBar(p: Props) {
                   <LayoutGrid size={15} />
                   Add board
                 </button>
+                {activePage && (
+                  <button
+                    type="button"
+                    className="menu-danger"
+                    onClick={() => p.deletePage(activePage)}
+                  >
+                    <Trash2 size={15} />
+                    Delete current page
+                  </button>
+                )}
                 <hr />
                 <button
                   type="button"

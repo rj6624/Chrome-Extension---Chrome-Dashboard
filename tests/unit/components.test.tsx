@@ -28,9 +28,13 @@ vi.mock("../../apps/extension/src/config", () => ({
 vi.mock("../../apps/extension/src/db", () => ({
   add: vi.fn().mockRejectedValue(Error("Save failed: storage quota reached")),
   change: vi.fn(),
+  order: (a: { position: number; id: string }, b: { position: number; id: string }) =>
+    a.position - b.position || a.id.localeCompare(b.id),
 }));
 import { Editor } from "../../apps/extension/src/ui";
 import { SiteMark } from "../../apps/extension/src/SiteMark";
+import { WorkspaceBar } from "../../apps/extension/src/WorkspaceBar";
+import { BoardPanel } from "../../apps/extension/src/BoardPanel";
 import {
   DEFAULT_FOCUS_WIDGETS,
   FocusDock,
@@ -141,4 +145,155 @@ it("supports Pomodoro mode switching, persistent quick notes, focus tasks, and i
 
   fireEvent.click(screen.getByRole("button", { name: "Hide Tasks" }));
   expect(screen.queryByRole("heading", { name: /^Tasks/ })).toBeNull();
+});
+
+it("exposes delete controls only for custom pages in WorkspaceBar and Workspace menu", () => {
+  const go = vi.fn();
+  const deletePage = vi.fn();
+  const custom = { ...stamp(1), id: crypto.randomUUID(), name: "Design" };
+  const baseProps = {
+    spaces: [{ ...stamp(0), id: HOME, name: "Workspace" }, custom],
+    access: "Trial active",
+    privateView: false,
+    dark: true,
+    searchOpen: false,
+    widgets: { pomodoro: false, notes: false, tasks: false },
+    timerRunning: false,
+    timerText: "25:00",
+    menuOpen: true,
+    onMenu: vi.fn(),
+    go,
+    addPage: vi.fn(),
+    deletePage,
+    addBoard: vi.fn(),
+    addLink: vi.fn(),
+    onSearch: vi.fn(),
+    onToggleWidget: vi.fn(),
+    onPrivacy: vi.fn(),
+    onTheme: vi.fn(),
+    onImport: vi.fn(),
+    capture: vi.fn(),
+    onGuide: vi.fn(),
+    onTour: vi.fn(),
+  };
+
+  const { rerender } = render(<WorkspaceBar {...baseProps} page={HOME} />);
+  expect(screen.queryByRole("button", { name: "Delete Main page" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Delete current page" })).toBeNull();
+
+  const tabDelete = screen.getByRole("button", { name: "Delete Design page" });
+  fireEvent.click(tabDelete);
+  expect(deletePage).toHaveBeenCalledTimes(1);
+  expect(deletePage).toHaveBeenCalledWith(custom);
+  expect(go).not.toHaveBeenCalled();
+
+  rerender(<WorkspaceBar {...baseProps} page={custom.id} />);
+  fireEvent.click(screen.getByRole("button", { name: "Delete current page" }));
+  expect(deletePage).toHaveBeenCalledTimes(2);
+  expect(deletePage).toHaveBeenLastCalledWith(custom);
+});
+
+it("shows left/right chevron buttons and translates wheel delta when page tabs overflow", () => {
+  const spaces = [
+    { ...stamp(0), id: HOME, name: "Workspace" },
+    ...Array.from({ length: 8 }, (_, idx) => ({
+      ...stamp(idx + 1),
+      id: crypto.randomUUID(),
+      name: `Page ${idx + 1}`,
+    })),
+  ];
+  render(
+    <WorkspaceBar
+      spaces={spaces}
+      page={HOME}
+      access="Trial active"
+      privateView={false}
+      dark={true}
+      searchOpen={false}
+      widgets={{ pomodoro: false, notes: false, tasks: false }}
+      timerRunning={false}
+      timerText="25:00"
+      menuOpen={false}
+      onMenu={vi.fn()}
+      go={vi.fn()}
+      addPage={vi.fn()}
+      deletePage={vi.fn()}
+      addBoard={vi.fn()}
+      addLink={vi.fn()}
+      onSearch={vi.fn()}
+      onToggleWidget={vi.fn()}
+      onPrivacy={vi.fn()}
+      onTheme={vi.fn()}
+      onImport={vi.fn()}
+      capture={vi.fn()}
+      onGuide={vi.fn()}
+      onTour={vi.fn()}
+    />,
+  );
+
+  const nav = screen.getByRole("navigation", { name: "Pages" });
+  expect(screen.getByRole("button", { name: "Add page" }).closest("nav")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Scroll pages right" })).toBeNull();
+
+  let scrollLeftVal = 0;
+  Object.defineProperty(nav, "clientWidth", { value: 240, configurable: true });
+  Object.defineProperty(nav, "scrollWidth", { value: 640, configurable: true });
+  Object.defineProperty(nav, "scrollLeft", {
+    get: () => scrollLeftVal,
+    set: (v: number) => {
+      scrollLeftVal = Math.max(0, Math.min(400, v));
+    },
+    configurable: true,
+  });
+  (nav as HTMLElement).scrollBy = ((arg?: ScrollToOptions | number) => {
+    const left = typeof arg === "number" ? arg : (arg?.left ?? 0);
+    scrollLeftVal = Math.max(0, Math.min(400, scrollLeftVal + left));
+  }) as typeof nav.scrollBy;
+
+  fireEvent(window, new Event("resize"));
+  const prevBtn = screen.getByRole("button", { name: "Scroll pages left" }) as HTMLButtonElement;
+  const nextBtn = screen.getByRole("button", { name: "Scroll pages right" }) as HTMLButtonElement;
+  expect(prevBtn.disabled).toBe(true);
+  expect(nextBtn.disabled).toBe(false);
+
+  fireEvent.click(nextBtn);
+  expect(scrollLeftVal).toBeGreaterThan(0);
+  expect(prevBtn.disabled).toBe(false);
+
+  fireEvent.wheel(nav, { deltaY: 80 });
+  expect(scrollLeftVal).toBeGreaterThan(200);
+
+  fireEvent.click(prevBtn);
+  expect(scrollLeftVal).toBeLessThan(200);
+});
+
+it("shows Delete board action in BoardPanel menu only when remove handler is provided", () => {
+  const remove = vi.fn();
+  const baseProps = {
+    id: crypto.randomUUID(),
+    name: "Alfaz",
+    count: 1,
+    collapsed: false,
+    toggle: vi.fn(),
+    launch: vi.fn(),
+    menu: true,
+    toggleMenu: vi.fn(),
+    endDrag: vi.fn(),
+    writableBoard: true,
+  };
+
+  const { rerender } = render(
+    <BoardPanel {...baseProps} id={INBOX} name="Inbox">
+      <div />
+    </BoardPanel>,
+  );
+  expect(screen.queryByRole("button", { name: "Delete board" })).toBeNull();
+
+  rerender(
+    <BoardPanel {...baseProps} remove={remove}>
+      <div />
+    </BoardPanel>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Delete board" }));
+  expect(remove).toHaveBeenCalledTimes(1);
 });

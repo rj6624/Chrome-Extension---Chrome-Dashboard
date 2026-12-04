@@ -9,6 +9,7 @@ import {
 import { restore, importRows, exportData, type Data } from "./db";
 import { previewFile, toHTML, download } from "./transfer";
 import { BoardPicker } from "./ui";
+import { SelectMenu } from "./SelectMenu";
 import { type NativeRow, type NativeFolder } from "./native";
 export async function exportFile(format: "html" | "json", ids?: Set<string>) {
   const b = await exportData();
@@ -80,21 +81,22 @@ export function Transfer({
       </p>
       <label>
         Source
-        <select
-          aria-label="Source"
+        <SelectMenu
+          ariaLabel="Source"
           disabled={busy}
           value={kind}
-          onChange={(e) => {
+          options={[
+            { value: "file", label: "Bookmark HTML or workspace JSON" },
+            { value: "chrome", label: "Chrome bookmarks" },
+          ]}
+          onChange={(next) => {
             reading.current?.abort();
-            setSourceKind(e.target.value);
+            setSourceKind(next);
             setPreview(undefined);
             setReplace(false);
             setConfirmed(false);
           }}
-        >
-          <option value="file">Bookmark HTML or workspace JSON</option>
-          <option value="chrome">Chrome bookmarks</option>
-        </select>
+        />
       </label>
       {kind === "file" ? (
         <label>
@@ -134,18 +136,15 @@ export function Transfer({
           </button>
           <label>
             Folder
-            <select
-              aria-label="Folder"
+            <SelectMenu
+              ariaLabel="Folder"
               value={folder}
-              onChange={(e) => setFolder(e.target.value)}
-            >
-              <option value="">All folders</option>
-              {folders.map((f) => (
-                <option value={f.id} key={f.id}>
-                  {f.path}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "All folders" },
+                ...folders.map((f) => ({ value: f.id, label: f.path })),
+              ]}
+              onChange={setFolder}
+            />
           </label>
         </>
       )}
@@ -174,16 +173,18 @@ export function Transfer({
           {preview?.backup && (
             <label>
               Restore mode
-              <select
+              <SelectMenu
+                ariaLabel="Restore mode"
                 value={replace ? "replace" : "merge"}
-                onChange={(e) => {
-                  setReplace(e.target.value === "replace");
+                options={[
+                  { value: "merge", label: "Merge into this profile" },
+                  { value: "replace", label: "Replace this workspace" },
+                ]}
+                onChange={(next) => {
+                  setReplace(next === "replace");
                   setConfirmed(false);
                 }}
-              >
-                <option value="merge">Merge into this profile</option>
-                <option value="replace">Replace this workspace</option>
-              </select>
+              />
             </label>
           )}
           {replace ? (

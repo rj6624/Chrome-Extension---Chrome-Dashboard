@@ -18,6 +18,7 @@ import {
 import { requireAccess } from "./license";
 import { stores, type Store, req } from "./storage-schema";
 import { transaction } from "./persistence";
+import { resolveBoardGrid } from "./board-grid";
 type Tx = IDBTransaction;
 export type Data = {
   spaces: Space[];
@@ -154,18 +155,32 @@ export async function change(
     }
   });
 }
-export async function createGroup(name: string, spaceId?: string) {
+export async function createGroup(
+  name: string,
+  spaceId?: string,
+  cell?: { col: number; row: number },
+) {
   const n = title.parse(name);
   return mutate(async (tx) => {
     const id = crypto.randomUUID();
     if (spaceId && !(await req(tx.objectStore("spaces").get(spaceId))))
       throw Error("Space is unavailable");
+    const coords =
+      spaceId &&
+      cell &&
+      Number.isFinite(cell.col) &&
+      Number.isFinite(cell.row)
+        ? {
+            col: Math.max(0, Math.min(16, Math.floor(cell.col))),
+            row: Math.max(0, Math.min(1000, Math.floor(cell.row))),
+          }
+        : {};
     await req(
       tx
         .objectStore(spaceId ? "boards" : "spaces")
         .add(
           spaceId
-            ? { id, name: n, spaceId, collapsed: false, ...stamp() }
+            ? { id, name: n, spaceId, collapsed: false, ...stamp(), ...coords }
             : { id, name: n, ...stamp() },
         ),
     );
@@ -176,10 +191,66 @@ export async function createGroup(name: string, spaceId?: string) {
           spaceId: id,
           name: "Saved links",
           collapsed: false,
+          col: 0,
+          row: 0,
           ...stamp(),
         }),
       );
     return id;
+  });
+}
+async function trashBookmarksToInbox(tx: Tx, boardIds: Set<string>) {
+  const now = Date.now(),
+    rows = await all<Bookmark>(tx, "bookmarks"),
+    bookmarkStore = tx.objectStore("bookmarks");
+  let trashed = 0;
+  for (const r of rows) {
+    if (!boardIds.has(r.boardId)) continue;
+    if (!r.deletedAt) trashed++;
+    await req(
+      bookmarkStore.put({
+        ...r,
+        boardId: INBOX,
+        deletedAt: r.deletedAt ?? now,
+        updatedAt: now,
+        revision: r.revision + 1,
+      }),
+    );
+  }
+  return trashed;
+}
+export async function deleteSpace(spaceId: string) {
+  if (spaceId === HOME) throw Error("Main page cannot be deleted.");
+  return mutate(async (tx) => {
+    const space: Space | undefined = await req(
+      tx.objectStore("spaces").get(spaceId),
+    );
+    if (!space) throw Error("Page was already removed.");
+    await snapshot(tx);
+    const boards = await all<Board>(tx, "boards"),
+      boardIds = new Set(
+        boards
+          .filter((b) => b.spaceId === spaceId && b.id !== INBOX)
+          .map((b) => b.id),
+      ),
+      bookmarks = await trashBookmarksToInbox(tx, boardIds),
+      boardStore = tx.objectStore("boards");
+    for (const id of boardIds) await req(boardStore.delete(id));
+    await req(tx.objectStore("spaces").delete(spaceId));
+    return { boards: boardIds.size, bookmarks };
+  });
+}
+export async function deleteBoard(boardId: string) {
+  if (boardId === INBOX) throw Error("Inbox board cannot be deleted.");
+  return mutate(async (tx) => {
+    const board: Board | undefined = await req(
+      tx.objectStore("boards").get(boardId),
+    );
+    if (!board) throw Error("Board was already removed.");
+    await snapshot(tx);
+    const bookmarks = await trashBookmarksToInbox(tx, new Set([boardId]));
+    await req(tx.objectStore("boards").delete(boardId));
+    return { bookmarks };
   });
 }
 export async function collapse(board: Board) {
@@ -230,6 +301,79 @@ export async function reorder(item: Bookmark, target: Bookmark) {
           revision: row.revision + 1,
         }),
       );
+  });
+}
+export async function placeBoard(
+  board: Board,
+  target: { col: number; row?: number; swapBoardId?: string },
+  colCount: number,
+) {
+  const cols = Math.max(1, Math.min(16, Math.floor(colCount)));
+  return mutate(async (tx) => {
+    const store = tx.objectStore("boards"),
+      list = (await all<Board>(tx, "boards"))
+        .filter((b) => b.spaceId === board.spaceId && !b.deletedAt)
+        .sort(order),
+      grid = resolveBoardGrid(list, cols),
+      moving = grid.byId.get(board.id),
+      movingBoard = list.find((b) => b.id === board.id);
+    if (!moving || !movingBoard || movingBoard.revision !== board.revision)
+      throw Error("Boards changed. Review the current layout.");
+
+    const colStacks: Board[][] = grid.columns.map((colItems) =>
+      colItems.map((entry) => entry.board),
+    );
+
+    if (target.swapBoardId) {
+      if (target.swapBoardId === board.id) return;
+      const dest = grid.byId.get(target.swapBoardId);
+      const destBoard = list.find((b) => b.id === target.swapBoardId);
+      if (!dest || !destBoard)
+        throw Error("Target board is unavailable.");
+      colStacks[moving.col][moving.row] = destBoard;
+      colStacks[dest.col][dest.row] = movingBoard;
+    } else {
+      const destCol = Math.max(0, Math.min(cols - 1, Math.floor(target.col)));
+      colStacks[moving.col].splice(moving.row, 1);
+      if (typeof target.row === "number" && Number.isFinite(target.row)) {
+        const destRow = Math.max(
+          0,
+          Math.min(colStacks[destCol].length, Math.floor(target.row)),
+        );
+        colStacks[destCol].splice(destRow, 0, movingBoard);
+      } else {
+        colStacks[destCol].push(movingBoard);
+      }
+    }
+
+    const nextById = new Map<string, { col: number; row: number; pos: number }>();
+    for (const [c, colBoards] of colStacks.entries()) {
+      for (const [r, item] of colBoards.entries()) {
+        nextById.set(item.id, { col: c, row: r, pos: r * cols + c });
+      }
+    }
+
+    const now = Date.now();
+    for (const item of list) {
+      const next = nextById.get(item.id);
+      if (!next) continue;
+      if (
+        item.col === next.col &&
+        item.row === next.row &&
+        item.position === next.pos
+      )
+        continue;
+      await req(
+        store.put({
+          ...item,
+          col: next.col,
+          row: next.row,
+          position: next.pos,
+          updatedAt: now,
+          revision: item.revision + 1,
+        }),
+      );
+    }
   });
 }
 export async function moveBoard(board: Board, before: Board) {

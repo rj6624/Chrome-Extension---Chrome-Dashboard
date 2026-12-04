@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Maximize2, Minimize2, Search, X } from "lucide-react";
+import { SelectMenu } from "./SelectMenu";
 import {
   GALLERY_CATEGORIES,
   GALLERY_WALLPAPERS,
@@ -170,16 +171,17 @@ export function MoreWallpapersModal({
               </button>
             ))}
           </div>
-          <select
-            className="gallery-sort"
-            aria-label="Sort wallpapers"
+          <SelectMenu
+            className="gallery-sort-select"
+            ariaLabel="Sort wallpapers"
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortBy)}
-          >
-            <option value="recent">Recent</option>
-            <option value="name">Name</option>
-            <option value="category">Category</option>
-          </select>
+            options={[
+              { value: "recent", label: "Recent" },
+              { value: "name", label: "Name" },
+              { value: "category", label: "Category" },
+            ]}
+            onChange={(next) => setSortBy(next as SortBy)}
+          />
         </div>
       </div>
 

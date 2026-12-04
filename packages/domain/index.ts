@@ -56,6 +56,8 @@ export const spaceSchema = z
 export const boardSchema = spaceSchema.extend({
   spaceId: z.string().uuid(),
   collapsed: z.boolean(),
+  col: z.number().int().nonnegative().max(16).optional(),
+  row: z.number().int().nonnegative().max(1000).optional(),
 });
 export const bookmarkSchema = fields
   .extend({

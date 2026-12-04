@@ -12,6 +12,7 @@ import {
   Layers,
   MoreHorizontal,
   Plus,
+  Trash2,
 } from "lucide-react";
 import { BoardDropZone } from "./drag";
 
@@ -25,6 +26,7 @@ type Props = {
   add?: () => void;
   launch?: () => void;
   moveUp?: () => void;
+  remove?: () => void;
   menu: boolean;
   toggleMenu: () => void;
   dragBoard?: DragEventHandler<HTMLElement>;
@@ -176,7 +178,7 @@ export function BoardPanel(p: Props) {
             <Plus size={15} />
           </button>
         )}
-        {(p.launch || p.moveUp) && (
+        {(p.launch || p.moveUp || p.remove) && (
           <div className="menu-anchor">
             <button
               type="button"
@@ -203,6 +205,19 @@ export function BoardPanel(p: Props) {
                     <GripVertical size={15} />
                     Move board up
                   </button>
+                )}
+                {p.remove && (
+                  <>
+                    {(p.launch || p.moveUp) && <hr />}
+                    <button
+                      type="button"
+                      className="menu-danger"
+                      onClick={p.remove}
+                    >
+                      <Trash2 size={15} />
+                      Delete board
+                    </button>
+                  </>
                 )}
               </div>
             )}

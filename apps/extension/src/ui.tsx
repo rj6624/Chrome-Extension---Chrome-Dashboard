@@ -12,6 +12,7 @@ import { add, change, read, type Data } from "./db";
 import { milestone } from "./usage";
 import { accountAction, pricingEnabled } from "./license";
 import { configured, portal } from "./config";
+import { SelectMenu } from "./SelectMenu";
 export function Logo() {
   return (
     <span className="logo" aria-hidden="true">
@@ -63,18 +64,24 @@ export function BoardPicker({
   value: string;
   onChange: (id: string) => void;
 }) {
+  const options = boards
+    .filter((x) => !x.deletedAt)
+    .map((b) => ({
+      value: b.id,
+      label:
+        (spaces.find((s) => s.id === b.spaceId)?.name ?? "Workspace") +
+        " / " +
+        b.name,
+    }));
   return (
     <label>
       Destination board
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
-        {boards
-          .filter((x) => !x.deletedAt)
-          .map((b) => (
-            <option value={b.id} key={b.id}>
-              {spaces.find((s) => s.id === b.spaceId)?.name} / {b.name}
-            </option>
-          ))}
-      </select>
+      <SelectMenu
+        ariaLabel="Destination board"
+        value={value}
+        options={options}
+        onChange={onChange}
+      />
     </label>
   );
 }
