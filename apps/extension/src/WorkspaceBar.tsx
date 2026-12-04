@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import {
   BookmarkPlus,
+  Check,
+  CheckSquare,
   ChevronLeft,
   CircleUserRound,
   Clock3,
@@ -20,6 +22,7 @@ import {
   Search,
   Settings,
   Star,
+  StickyNote,
   Sun,
   Timer,
   Trash2,
@@ -28,6 +31,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { HOME, type Space } from "@workspace/domain";
 import { order } from "./db";
+import type { FocusWidgetId, FocusWidgetsState } from "./FocusDock";
 import { Logo } from "./ui";
 
 type Props = {
@@ -37,7 +41,7 @@ type Props = {
   privateView: boolean;
   dark: boolean;
   searchOpen: boolean;
-  focusOpen: boolean;
+  widgets: FocusWidgetsState;
   timerRunning: boolean;
   timerText: string;
   menuOpen: boolean;
@@ -47,7 +51,7 @@ type Props = {
   addBoard: () => void;
   addLink: () => void;
   onSearch: () => void;
-  onFocusToggle: () => void;
+  onToggleWidget: (id: FocusWidgetId) => void;
   onPrivacy: () => void;
   onTheme: () => void;
   onImport: () => void;
@@ -189,16 +193,28 @@ export function WorkspaceBar(p: Props) {
           <button
             type="button"
             className={"tool focus-trigger" + (p.timerRunning ? " is-running" : "")}
-            aria-label="Focus timer and notes"
-            title="Focus timer, notes & tasks"
-            aria-pressed={p.focusOpen}
-            onClick={p.onFocusToggle}
+            aria-label="Toggle Pomodoro timer"
+            title="Pomodoro timer"
+            aria-pressed={p.widgets.pomodoro}
+            onClick={() => p.onToggleWidget("pomodoro")}
           >
             <Timer size={16} strokeWidth={1.85} />
             {p.timerRunning && (
               <span className="focus-trigger-time">{p.timerText}</span>
             )}
           </button>
+          <Tool
+            name="Toggle Notes"
+            icon={StickyNote}
+            pressed={p.widgets.notes}
+            onClick={() => p.onToggleWidget("notes")}
+          />
+          <Tool
+            name="Toggle Tasks"
+            icon={CheckSquare}
+            pressed={p.widgets.tasks}
+            onClick={() => p.onToggleWidget("tasks")}
+          />
         </div>
         <span className="bar-divider" aria-hidden="true" />
         <div className="tool-group">
@@ -271,9 +287,34 @@ export function WorkspaceBar(p: Props) {
                   Add board
                 </button>
                 <hr />
-                <button type="button" onClick={p.onFocusToggle}>
+                <button
+                  type="button"
+                  aria-pressed={p.widgets.pomodoro}
+                  onClick={() => p.onToggleWidget("pomodoro")}
+                >
                   <Timer size={15} />
-                  Focus timer &amp; notes
+                  Pomodoro timer
+                  {p.widgets.pomodoro && (
+                    <Check size={14} className="menu-check" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={p.widgets.notes}
+                  onClick={() => p.onToggleWidget("notes")}
+                >
+                  <StickyNote size={15} />
+                  Quick Notes
+                  {p.widgets.notes && <Check size={14} className="menu-check" />}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={p.widgets.tasks}
+                  onClick={() => p.onToggleWidget("tasks")}
+                >
+                  <CheckSquare size={15} />
+                  Tasks
+                  {p.widgets.tasks && <Check size={14} className="menu-check" />}
                 </button>
                 <hr />
                 <button type="button" onClick={p.onGuide}>

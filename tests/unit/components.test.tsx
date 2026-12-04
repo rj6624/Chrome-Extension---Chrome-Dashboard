@@ -31,7 +31,13 @@ vi.mock("../../apps/extension/src/db", () => ({
 }));
 import { Editor } from "../../apps/extension/src/ui";
 import { SiteMark } from "../../apps/extension/src/SiteMark";
-import { FocusDock, usePomodoroTimer } from "../../apps/extension/src/FocusDock";
+import {
+  DEFAULT_FOCUS_WIDGETS,
+  FocusDock,
+  usePomodoroTimer,
+  type FocusWidgetId,
+  type FocusWidgetsState,
+} from "../../apps/extension/src/FocusDock";
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -89,10 +95,15 @@ it("renders bundled brand SVG or smart domain initials without generic subdomain
   expect(container.textContent).toBe("J");
 });
 
-it("supports Pomodoro mode switching, persistent quick notes, and focus tasks", () => {
+it("supports Pomodoro mode switching, persistent quick notes, focus tasks, and independent widget close", () => {
   function Harness() {
     const pomodoro = usePomodoroTimer();
-    return <FocusDock pomodoro={pomodoro} />;
+    const [widgets, setWidgets] = React.useState<FocusWidgetsState>({
+      ...DEFAULT_FOCUS_WIDGETS,
+    });
+    const close = (id: FocusWidgetId) =>
+      setWidgets((prev) => ({ ...prev, [id]: false }));
+    return <FocusDock pomodoro={pomodoro} widgets={widgets} onCloseWidget={close} />;
   }
   render(<Harness />);
   expect(screen.getByText("25:00")).toBeTruthy();
@@ -118,4 +129,16 @@ it("supports Pomodoro mode switching, persistent quick notes, and focus tasks", 
 
   fireEvent.click(screen.getByRole("checkbox"));
   expect(screen.getByText("1/1")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Hide Pomodoro" }));
+  expect(screen.queryByRole("heading", { name: "Pomodoro" })).toBeNull();
+  expect(screen.getByRole("heading", { name: "Notes" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: /^Tasks/ })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Hide Notes" }));
+  expect(screen.queryByRole("heading", { name: "Notes" })).toBeNull();
+  expect(screen.getByRole("heading", { name: /^Tasks/ })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Hide Tasks" }));
+  expect(screen.queryByRole("heading", { name: /^Tasks/ })).toBeNull();
 });

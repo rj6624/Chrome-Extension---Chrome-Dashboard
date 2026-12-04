@@ -64,7 +64,12 @@ import {
   FocusDock,
   formatClock,
   MODE_LABEL,
+  persistFocusWidgets,
+  readInitialFocusWidgets,
+  syncFocusWidgetsFromStorage,
   usePomodoroTimer,
+  type FocusWidgetId,
+  type FocusWidgetsState,
 } from "./FocusDock";
 import {
   DEFAULT_WALLPAPER,
@@ -111,7 +116,7 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
     [limit, setLimit] = useState(80),
     [navOpen, setNavOpen] = useState(false),
     [searchOpen, setSearchOpen] = useState(false),
-    [focusOpen, setFocusOpen] = useState(() => localStorage.getItem("workspace-focus-dock") !== "off"),
+    [widgets, setWidgets] = useState<FocusWidgetsState>(readInitialFocusWidgets),
     [privateView, setPrivateView] = useState(() => localStorage.getItem("workspace-privacy") === "on"),
     [localTheme, setLocalTheme] = useState<WallpaperMode>(() => {
       const saved = localStorage.getItem("workspace-theme");
@@ -171,12 +176,19 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
         if (live) setSavedWallpapers(list);
       });
     };
+    const syncWidgets = () => {
+      void syncFocusWidgetsFromStorage().then((saved) => {
+        if (live && saved) setWidgets(saved);
+      });
+    };
     syncWallpapers();
+    syncWidgets();
     if (pricingEnabled) void accountAction("initialize").catch(() => {});
     const off = db.onChange(reload);
     const onChromeStorage = () => {
       refresh();
       syncWallpapers();
+      syncWidgets();
     };
     chrome.storage.onChanged.addListener(onChromeStorage);
     const timer = setInterval(refresh, 30000);
@@ -425,7 +437,8 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
     ],
   );
   const canvas = !!find && !q && !filter;
-  const showFocusDock = focusOpen && canvas && !q;
+  const anyWidgetOpen = widgets.pomodoro || widgets.notes || widgets.tasks;
+  const showFocusDock = canvas && !q && anyWidgetOpen;
   const boardAreaWidth =
     winWidth - (showFocusDock && winWidth >= 960 ? 296 : 0);
   const maxCols =
@@ -446,17 +459,26 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
         " — Bookmark Workspace"
       : "Bookmark Workspace";
   }, [pomodoro.state.running, pomodoro.state.mode, pomodoro.displayMs]);
-  const toggleFocusDock = () => {
+  const updateWidgets = (
+    updater: (prev: FocusWidgetsState) => FocusWidgetsState,
+  ) => {
+    setWidgets((prev) => {
+      const next = updater(prev);
+      persistFocusWidgets(next);
+      return next;
+    });
+  };
+  const toggleWidget = (id: FocusWidgetId) => {
     setNavOpen(false);
     if (!find || q) {
       go(HOME);
-      localStorage.setItem("workspace-focus-dock", "on");
-      setFocusOpen(true);
+      updateWidgets((prev) => ({ ...prev, [id]: true }));
       return;
     }
-    const next = !focusOpen;
-    localStorage.setItem("workspace-focus-dock", next ? "on" : "off");
-    setFocusOpen(next);
+    updateWidgets((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+  const closeWidget = (id: FocusWidgetId) => {
+    updateWidgets((prev) => ({ ...prev, [id]: false }));
   };
   const shown = canvas ? filtered : filtered.slice(0, limit),
     selected = filtered.filter((r) => sel.includes(r.id)),
@@ -831,13 +853,13 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
       <WorkspaceBar spaces={data?.spaces ?? []} page={page} dark={dark}
         access={pricingEnabled ? (writable ? (label.startsWith("Trial") ? "Trial active" : "Subscription active") : "Account access") : "Pricing · Coming soon"}
         privateView={privateView} searchOpen={searchOpen}
-        focusOpen={showFocusDock}
+        widgets={canvas && !q ? widgets : { pomodoro: false, notes: false, tasks: false }}
         timerRunning={pomodoro.state.running}
         timerText={formatClock(pomodoro.displayMs)}
         menuOpen={navOpen} onMenu={setNavOpen}
         go={go} addPage={() => open("space")} addBoard={() => open("board")}
         addLink={() => open("edit", [], find ? data?.boards.find(b => b.spaceId === find.id && !b.deletedAt)?.id : INBOX)}
-        onSearch={toggleSearch} onFocusToggle={toggleFocusDock} onTheme={() => switchMode(dark ? "light" : "dark")}
+        onSearch={toggleSearch} onToggleWidget={toggleWidget} onTheme={() => switchMode(dark ? "light" : "dark")}
         onPrivacy={() => { localStorage.setItem("workspace-privacy", privateView ? "off" : "on"); setPrivateView(!privateView); }}
         onImport={() => open("import")} capture={() => open("capture")}
         onGuide={openGuide} onTour={startTour}/>
@@ -1287,7 +1309,8 @@ export default function Dashboard({ options = false }: { options?: boolean }) {
                   {showFocusDock && (
                     <FocusDock
                       pomodoro={pomodoro}
-                      onClose={toggleFocusDock}
+                      widgets={widgets}
+                      onCloseWidget={closeWidget}
                       onNotify={setMessage}
                     />
                   )}

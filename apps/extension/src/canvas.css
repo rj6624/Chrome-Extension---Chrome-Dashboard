@@ -379,6 +379,10 @@
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.2px;
 }
+.menu-check {
+  margin-left: auto;
+  color: var(--crimson);
+}
 .workspace-bar .search-trigger:hover {
   background: var(--chip);
   border-color: var(--line);
@@ -2411,14 +2415,18 @@
   }
   .bar-tools {
     justify-self: end;
+    gap: 4px;
+  }
+  .tool-group {
+    gap: 2px;
   }
   .workspace-bar .tool {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
   }
   .workspace-bar .focus-trigger {
-    width: 28px;
-    min-width: 28px;
+    width: 26px;
+    min-width: 26px;
     padding: 0;
   }
   .focus-trigger-time {

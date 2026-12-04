@@ -303,7 +303,7 @@ test("Pomodoro timer, Quick Notes, and Tasks persist across reloads with zero ex
       dock.getByRole("button", { name: "Pause timer", exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Focus timer and notes" }),
+      page.getByRole("button", { name: "Toggle Pomodoro timer" }),
     ).toHaveClass(/is-running/);
     await dock.getByRole("button", { name: "Pause timer", exact: true }).click();
 
@@ -312,18 +312,38 @@ test("Pomodoro timer, Quick Notes, and Tasks persist across reloads with zero ex
     await dock.getByRole("button", { name: "Add task", exact: true }).click();
     await expect(dock.getByText("Ship Chrome workspace")).toBeVisible();
 
+    // Closing Pomodoro leaves Notes and Tasks open independently
+    await dock.getByRole("button", { name: "Hide Pomodoro", exact: true }).click();
+    await expect(dock.getByRole("heading", { name: "Pomodoro" })).toHaveCount(0);
+    await expect(dock.getByRole("heading", { name: "Notes" })).toBeVisible();
+    await expect(dock.getByRole("heading", { name: "Tasks" })).toBeVisible();
+
     await page.reload();
     await dismissOnboarding(page);
+    await expect(dock.getByRole("heading", { name: "Pomodoro" })).toHaveCount(0);
     await expect(
       dock.getByLabel("Quick notes"),
     ).toHaveValue("MAKE PORTFOLIO FOR NOVA EDGE");
     await expect(dock.getByText("Ship Chrome workspace")).toBeVisible();
-    await expect(dock.locator(".pomodoro-readout")).toHaveText(/04:\d\d|05:00/);
 
-    await page.getByRole("button", { name: "Focus timer and notes" }).click();
+    // Closing Notes and Tasks separately collapses the dock completely
+    await dock.getByRole("button", { name: "Hide Notes", exact: true }).click();
+    await expect(dock.getByRole("heading", { name: "Notes" })).toHaveCount(0);
+    await expect(dock.getByRole("heading", { name: "Tasks" })).toBeVisible();
+    await dock.getByRole("button", { name: "Hide Tasks", exact: true }).click();
     await expect(dock).toHaveCount(0);
-    await page.getByRole("button", { name: "Focus timer and notes" }).click();
+
+    // Reopen each widget independently from the header bar
+    await page.getByRole("button", { name: "Toggle Notes" }).click();
     await expect(dock).toBeVisible();
+    await expect(dock.getByRole("heading", { name: "Notes" })).toBeVisible();
+    await expect(dock.getByRole("heading", { name: "Pomodoro" })).toHaveCount(0);
+    await expect(dock.getByRole("heading", { name: "Tasks" })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Toggle Pomodoro timer" }).click();
+    await expect(dock.locator(".pomodoro-readout")).toHaveText(/04:\d\d|05:00/);
+    await page.getByRole("button", { name: "Toggle Tasks" }).click();
+    await expect(dock.getByRole("heading", { name: "Tasks" })).toBeVisible();
 
     expect(network).toEqual([]);
   } finally {

@@ -14,6 +14,61 @@ import {
 } from "lucide-react";
 
 export type PomodoroMode = "focus" | "short" | "long";
+export type FocusWidgetId = "pomodoro" | "notes" | "tasks";
+export type FocusWidgetsState = Record<FocusWidgetId, boolean>;
+
+export const DEFAULT_FOCUS_WIDGETS: FocusWidgetsState = {
+  pomodoro: true,
+  notes: true,
+  tasks: true,
+};
+
+const WIDGETS_KEY = "workspace-focus-widgets";
+
+export function readInitialFocusWidgets(): FocusWidgetsState {
+  try {
+    const raw = localStorage.getItem(WIDGETS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<FocusWidgetsState>;
+      return {
+        pomodoro: parsed.pomodoro ?? true,
+        notes: parsed.notes ?? true,
+        tasks: parsed.tasks ?? true,
+      };
+    }
+    if (localStorage.getItem("workspace-focus-dock") === "off") {
+      return { pomodoro: false, notes: false, tasks: false };
+    }
+  } catch {}
+  return { ...DEFAULT_FOCUS_WIDGETS };
+}
+
+export async function syncFocusWidgetsFromStorage(): Promise<FocusWidgetsState | null> {
+  if (typeof chrome === "undefined" || !chrome.storage?.local) return null;
+  try {
+    const res = await chrome.storage.local.get(WIDGETS_KEY);
+    const val = res[WIDGETS_KEY] as Partial<FocusWidgetsState> | undefined;
+    if (val) {
+      return {
+        pomodoro: val.pomodoro ?? true,
+        notes: val.notes ?? true,
+        tasks: val.tasks ?? true,
+      };
+    }
+  } catch {}
+  return null;
+}
+
+export function persistFocusWidgets(next: FocusWidgetsState): void {
+  try {
+    localStorage.setItem(WIDGETS_KEY, JSON.stringify(next));
+  } catch {}
+  if (typeof chrome !== "undefined" && chrome.storage?.local) {
+    try {
+      void chrome.storage.local.set({ [WIDGETS_KEY]: next });
+    } catch {}
+  }
+}
 
 export type PomodoroState = {
   mode: PomodoroMode;
@@ -284,11 +339,17 @@ export type PomodoroController = ReturnType<typeof usePomodoroTimer>;
 
 type Props = {
   pomodoro: PomodoroController;
-  onClose?: () => void;
+  widgets: FocusWidgetsState;
+  onCloseWidget: (id: FocusWidgetId) => void;
   onNotify?: (msg: string) => void;
 };
 
-export function FocusDock({ pomodoro, onClose, onNotify }: Props) {
+export function FocusDock({
+  pomodoro,
+  widgets,
+  onCloseWidget,
+  onNotify,
+}: Props) {
   const [notes, setNotes] = useState("");
   const [copied, setCopied] = useState(false);
   const [tasks, setTasks] = useState<FocusTask[]>([]);
@@ -381,6 +442,7 @@ export function FocusDock({ pomodoro, onClose, onNotify }: Props) {
 
   return (
     <aside className="focus-dock" aria-label="Productivity focus panel">
+      {widgets.pomodoro && (
       <section className="focus-card pomodoro-card" aria-labelledby="focus-pomodoro-title">
         <header className="focus-card-head">
           <h2 id="focus-pomodoro-title">Pomodoro</h2>
@@ -394,17 +456,15 @@ export function FocusDock({ pomodoro, onClose, onNotify }: Props) {
             >
               {state.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
             </button>
-            {onClose && (
-              <button
-                type="button"
-                className="focus-icon-btn"
-                aria-label="Hide focus panel"
-                title="Hide focus panel"
-                onClick={onClose}
-              >
-                <X size={14} />
-              </button>
-            )}
+            <button
+              type="button"
+              className="focus-icon-btn"
+              aria-label="Hide Pomodoro"
+              title="Close Pomodoro"
+              onClick={() => onCloseWidget("pomodoro")}
+            >
+              <X size={14} />
+            </button>
           </div>
         </header>
 
@@ -472,7 +532,9 @@ export function FocusDock({ pomodoro, onClose, onNotify }: Props) {
           </button>
         </div>
       </section>
+      )}
 
+      {widgets.notes && (
       <section className="focus-card notes-card" aria-labelledby="focus-notes-title">
         <header className="focus-card-head">
           <h2 id="focus-notes-title">Notes</h2>
@@ -499,6 +561,15 @@ export function FocusDock({ pomodoro, onClose, onNotify }: Props) {
                 </button>
               </>
             )}
+            <button
+              type="button"
+              className="focus-icon-btn"
+              aria-label="Hide Notes"
+              title="Close Notes"
+              onClick={() => onCloseWidget("notes")}
+            >
+              <X size={14} />
+            </button>
           </div>
         </header>
         <textarea
@@ -509,7 +580,9 @@ export function FocusDock({ pomodoro, onClose, onNotify }: Props) {
           onChange={(e) => handleNotesChange(e.target.value)}
         />
       </section>
+      )}
 
+      {widgets.tasks && (
       <section className="focus-card tasks-card" aria-labelledby="focus-tasks-title">
         <header className="focus-card-head">
           <h2 id="focus-tasks-title">
@@ -520,15 +593,26 @@ export function FocusDock({ pomodoro, onClose, onNotify }: Props) {
               </span>
             )}
           </h2>
-          {doneCount > 0 && (
+          <div className="focus-card-actions">
+            {doneCount > 0 && (
+              <button
+                type="button"
+                className="focus-clear-btn"
+                onClick={clearDoneTasks}
+              >
+                Clear done
+              </button>
+            )}
             <button
               type="button"
-              className="focus-clear-btn"
-              onClick={clearDoneTasks}
+              className="focus-icon-btn"
+              aria-label="Hide Tasks"
+              title="Close Tasks"
+              onClick={() => onCloseWidget("tasks")}
             >
-              Clear done
+              <X size={14} />
             </button>
-          )}
+          </div>
         </header>
 
         <form className="focus-task-form" onSubmit={addTask}>
@@ -581,6 +665,7 @@ export function FocusDock({ pomodoro, onClose, onNotify }: Props) {
           </ul>
         )}
       </section>
+      )}
     </aside>
   );
 }
